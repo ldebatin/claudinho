@@ -10,6 +10,10 @@
 //! limite usado para o percentual é o da última compactação automática da
 //! própria sessão; sem ela, só o total de tokens é conhecido.
 //!
+//! O transcript também diz em que worktree as ferramentas mexeram por último
+//! (caminhos absolutos no `tool_use`). Assim o título da sessão volta certo
+//! mesmo depois de o app reiniciar, sem esperar o próximo comando na worktree.
+//!
 //! A leitura é incremental: guarda até onde já leu cada arquivo e só processa
 //! o que foi acrescentado.
 
@@ -19,7 +23,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::{LazyLock, Mutex};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Usage {
     /// Tokens na conversa depois da última resposta (ou da última compactação).
     pub tokens: Option<u64>,
@@ -27,6 +31,8 @@ pub struct Usage {
     pub compact_at: Option<u64>,
     /// Quantas compactações o transcript já registrou.
     pub compactions: u32,
+    /// Raiz da última worktree em que as ferramentas mexeram.
+    pub work_root: Option<std::path::PathBuf>,
 }
 
 #[derive(Default)]
@@ -73,7 +79,7 @@ pub fn read(path: &str) -> Option<Usage> {
             apply_line(&mut r.usage, line);
         }
     }
-    Some(r.usage)
+    Some(r.usage.clone())
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
@@ -84,7 +90,8 @@ fn apply_line(u: &mut Usage, line: &[u8]) {
     // Filtro barato antes de interpretar o JSON (a maioria das linhas não interessa).
     let is_usage = contains(line, b"\"usage\"");
     let is_compact = contains(line, b"compact_boundary");
-    if !is_usage && !is_compact {
+    let is_tool = contains(line, b"\"tool_use\"");
+    if !is_usage && !is_compact && !is_tool {
         return;
     }
     let Ok(e) = serde_json::from_slice::<Value>(line) else { return };
@@ -106,6 +113,14 @@ fn apply_line(u: &mut Usage, line: &[u8]) {
         let total = n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens") + n("output_tokens");
         if total > 0 {
             u.tokens = Some(total);
+        }
+        if is_tool {
+            let blocks = e["message"]["content"].as_array().into_iter().flatten();
+            for b in blocks.filter(|b| b["type"] == "tool_use") {
+                if let Some(root) = crate::state::worktree_in(&b["input"]) {
+                    u.work_root = Some(root);
+                }
+            }
         }
     }
 }
@@ -163,5 +178,29 @@ mod tests {
         );
         assert_eq!(u.compact_at, None);
         assert_eq!(u.tokens, Some(8000));
+    }
+
+    #[test]
+    fn ultima_worktree_usada_vem_do_transcript() {
+        let root = std::env::temp_dir().join(format!("claudinho-ctx-wt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let gd = root.join("repo/.git/worktrees/48494");
+        let wt = root.join("cards/48494");
+        std::fs::create_dir_all(&gd).unwrap();
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(gd.join("HEAD"), "ref: refs/heads/feature/48494\n").unwrap();
+        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", gd.display())).unwrap();
+        let path = root.join("t.jsonl");
+        let mut f = File::create(&path).unwrap();
+        let tool = |input: serde_json::Value| {
+            serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": input}], "usage": {"input_tokens": 5}}}).to_string()
+        };
+        writeln!(f, "{}", tool(serde_json::json!({"command": format!("cd {}/Libs && mvn test", wt.display())}))).unwrap();
+        // Depois, comandos fora de worktree não apagam a última worktree.
+        writeln!(f, "{}", tool(serde_json::json!({"command": "curl -s https://exemplo /tmp/x"}))).unwrap();
+        f.flush().unwrap();
+        let u = read(path.to_str().unwrap()).unwrap();
+        assert_eq!(u.work_root.as_deref(), Some(wt.as_path()));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
