@@ -23,6 +23,15 @@ export type Session = {
   compact_at: number | null;
   /** O Claude está compactando a conversa agora. */
   compacting: boolean;
+  /** Pergunta do Claude aberta no terminal (AskUserQuestion). */
+  question: Question | null;
+};
+export type Question = {
+  header: string;
+  question: string;
+  options: { label: string; description: string }[];
+  multi_select: boolean;
+  total: number;
 };
 export type Pending = {
   id: string;
@@ -124,7 +133,8 @@ export function toolMood(tool: string): Mood {
 /** A sessão mais relevante para o mascote e a nuvem mostrarem. */
 export function focusSession(snap: Snapshot): Session | undefined {
   const by = (st: Status) => snap.sessions.find((s) => s.status === st);
-  return by("permission") ?? by("working") ?? by("waiting") ?? snap.sessions[0];
+  // Quem espera uma resposta sua vem antes de quem só está trabalhando.
+  return by("permission") ?? by("waiting") ?? by("working") ?? snap.sessions[0];
 }
 
 export function moodOf(snap: Snapshot): Mood {

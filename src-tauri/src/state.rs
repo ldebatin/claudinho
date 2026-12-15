@@ -9,6 +9,9 @@ use tokio::sync::oneshot;
 
 const RECENT_MAX: usize = 20;
 const WAITING_MAX_MS: u64 = 3 * 60 * 1000;
+/// Pergunta do Claude (AskUserQuestion) sem resposta por mais que isso some da nuvem.
+/// Recusar a pergunta gera evento, então este é só um limite de segurança.
+const QUESTION_MAX_MS: u64 = 30 * 60 * 1000;
 /// Uma compactação sem sinal de fim por mais que isso é dada como encerrada.
 const COMPACTING_MAX_MS: u64 = 5 * 60 * 1000;
 
@@ -25,6 +28,24 @@ pub struct Activity {
     pub label: String,
     pub at: u64,
     pub ok: bool,
+}
+
+#[derive(Clone, Serialize)]
+pub struct QuestionOption {
+    pub label: String,
+    pub description: String,
+}
+
+/// Pergunta do Claude ao usuário (ferramenta AskUserQuestion), respondida no terminal.
+#[derive(Clone, Serialize)]
+pub struct Question {
+    /// Rótulo curto (ex.: "Distribuição").
+    pub header: String,
+    pub question: String,
+    pub options: Vec<QuestionOption>,
+    pub multi_select: bool,
+    /// Quantas perguntas vieram juntas (a nuvem mostra a primeira).
+    pub total: usize,
 }
 
 #[derive(Clone, Serialize)]
@@ -52,6 +73,8 @@ pub struct Session {
     pub compact_at: Option<u64>,
     /// O Claude está compactando a conversa agora.
     pub compacting: bool,
+    /// Pergunta aberta no terminal (AskUserQuestion).
+    pub question: Option<Question>,
     #[serde(skip)]
     pub compacting_since: u64,
     #[serde(skip)]
@@ -213,10 +236,11 @@ impl Store {
         let mut sessions: Vec<Session> = self.sessions.values().cloned().collect();
         // Um "esperando você" antigo provavelmente já foi respondido no terminal
         // sem gerar evento (ex.: Esc): volta a "pronto".
-        let stale = now_ms().saturating_sub(WAITING_MAX_MS);
         for sess in sessions.iter_mut() {
-            if sess.status == "waiting" && sess.updated_at < stale {
+            let limit = if sess.question.is_some() { QUESTION_MAX_MS } else { WAITING_MAX_MS };
+            if sess.status == "waiting" && sess.updated_at < now_ms().saturating_sub(limit) {
                 sess.status = "idle".into();
+                sess.question = None;
             }
             if sess.compacting && now_ms().saturating_sub(sess.compacting_since) > COMPACTING_MAX_MS {
                 sess.compacting = false;
@@ -249,6 +273,7 @@ impl Store {
             context_tokens: None,
             compact_at: None,
             compacting: false,
+            question: None,
             compacting_since: 0,
             compactions: 0,
         });
@@ -272,6 +297,10 @@ impl Store {
         if !matches!(event, "PreCompact" | "Notification") {
             if let Some(sess) = s(ev, "session_id").and_then(|id| self.sessions.get_mut(id)) {
                 sess.compacting = false;
+                // A pergunta foi respondida (ou recusada) no terminal.
+                if !matches!(event, "PreToolUse") {
+                    sess.question = None;
+                }
             }
         }
         match event {
@@ -394,6 +423,36 @@ impl Store {
         Some((p, tx))
     }
 
+    /// O Claude fez uma pergunta (AskUserQuestion): guarda para a nuvem mostrar.
+    /// A resposta é dada no terminal; não vira pedido de permissão.
+    pub fn ask(&mut self, ev: &Value) -> bool {
+        let questions = ev["tool_input"]["questions"].as_array().cloned().unwrap_or_default();
+        let Some(first) = questions.first() else { return false };
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let question = Question {
+            header: text(first, "header"),
+            question: truncate(&text(first, "question"), 300),
+            options: first["options"]
+                .as_array()
+                .map(|opts| {
+                    opts.iter()
+                        .map(|o| QuestionOption {
+                            label: truncate(&text(o, "label"), 80),
+                            description: truncate(&text(o, "description"), 160),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            multi_select: first.get("multiSelect").and_then(Value::as_bool).unwrap_or(false),
+            total: questions.len(),
+        };
+        let sess = self.session(ev);
+        sess.status = "waiting".into();
+        sess.current = None;
+        sess.question = Some(question);
+        true
+    }
+
     /// Atualiza o uso de contexto lido do transcript. Uma compactação nova no
     /// transcript também encerra a animação de "arrumando as malas".
     pub fn set_context(&mut self, session_id: &str, usage: crate::context::Usage) -> bool {
@@ -495,6 +554,37 @@ mod tests {
         st.apply(&ev(json!({"hook_event_name": "PreCompact", "trigger": "manual"})));
         st.apply(&ev(json!({"hook_event_name": "SessionStart", "source": "compact"})));
         assert!(!st.snapshot().sessions[0].compacting);
+    }
+
+    #[test]
+    fn pergunta_do_claude_nao_vira_permissao() {
+        let mut st = Store::default();
+        st.apply(&ev(json!({"hook_event_name": "UserPromptSubmit", "prompt": "x"})));
+        st.apply(&ev(json!({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {}})));
+        let pedido = ev(json!({
+            "hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion",
+            "tool_input": { "questions": [
+                { "header": "Distribuição", "question": "Como distribuir?", "multiSelect": false,
+                  "options": [ { "label": "Repo público", "description": "Mais simples" },
+                               { "label": "Privado", "description": "Sem atualização" } ] },
+                { "header": "Outra", "question": "?", "options": [] }
+            ] }
+        }));
+        assert!(st.ask(&pedido));
+        let snap = st.snapshot();
+        assert!(snap.pending.is_empty(), "não pode virar Aprovar/Negar");
+        let s = &snap.sessions[0];
+        assert_eq!(s.status, "waiting");
+        let q = s.question.as_ref().unwrap();
+        assert_eq!(q.header, "Distribuição");
+        assert_eq!(q.options.len(), 2);
+        assert_eq!(q.options[0].label, "Repo público");
+        assert_eq!(q.total, 2);
+        // Respondida no terminal: a ferramenta termina e a pergunta some.
+        st.apply(&ev(json!({"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {}})));
+        let s = &st.snapshot().sessions[0];
+        assert!(s.question.is_none());
+        assert_eq!(s.status, "working");
     }
 
     #[test]

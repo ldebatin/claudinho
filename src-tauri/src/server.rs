@@ -142,6 +142,16 @@ impl Drop for PendingGuard {
 }
 
 async fn permission(ctx: Ctx, ev: Value) -> Response {
+    // Pergunta do Claude (AskUserQuestion) não é "posso?": não tem Aprovar/Negar.
+    // A nuvem mostra a pergunta e o terminal recebe a resposta vazia na hora,
+    // abrindo o diálogo normal de escolha.
+    if ev.get("tool_name").and_then(Value::as_str) == Some("AskUserQuestion") {
+        if store(&ctx.app).lock().unwrap().ask(&ev) {
+            broadcast(&ctx.app);
+        }
+        attention(&ctx.app);
+        return StatusCode::OK.into_response();
+    }
     let (tx, rx) = oneshot::channel();
     let id = store(&ctx.app).lock().unwrap().add_pending(&ev, tx);
     let guard = PendingGuard { app: ctx.app.clone(), id: id.clone() };
