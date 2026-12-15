@@ -50,7 +50,7 @@ function content(): [string, string] {
   }
   const s = focusSession(snap);
   if (!s) return ["", ""];
-  const key = `${s.id}:${s.status}:${s.current?.at ?? ""}:${s.recent[0]?.at ?? ""}:${s.finished_at ?? ""}:${s.compacting}`;
+  const key = `${s.id}:${s.status}:${s.question?.question ?? ""}:${s.current?.at ?? ""}:${s.recent[0]?.at ?? ""}:${s.finished_at ?? ""}:${s.compacting}`;
   return [key, sessionHtml(s)];
 }
 
@@ -97,6 +97,24 @@ function contextWarning(s: Session): string {
   return `<div class="line ctx-warning">Contexto em ${Math.round(u.pct * 100)}%: a compactação automática deve acontecer em breve.</div>`;
 }
 
+/** Pergunta do Claude: só informa; a resposta é no terminal. */
+function questionHtml(s: Session, q: NonNullable<Session["question"]>): string {
+  const tag = q.header ? `<span class="tool">${esc(q.header)}</span>` : "";
+  const options = q.options
+    .map((o, i) => `<li><span class="num">${i + 1}</span><span><b>${esc(o.label)}</b>${o.description ? `<small>${esc(truncate(o.description, 90))}</small>` : ""}</span></li>`)
+    .join("");
+  const notes = [
+    "Responda no terminal",
+    q.multi_select ? "pode escolher mais de uma" : "",
+    q.total > 1 ? `pergunta 1 de ${q.total}` : "",
+  ].filter(Boolean).join(" · ");
+  return `
+    <div class="head">${title(s)} · pergunta pra você${CLOSE}</div>
+    <div class="line">${tag}<span class="title">${esc(q.question)}</span></div>
+    ${options ? `<ol class="options">${options}</ol>` : ""}
+    <div class="hint">${notes}</div>`;
+}
+
 function activityLine(a: Activity, cls: string): string {
   const mark = cls.startsWith("past") && !a.ok ? `<span class="fail" title="falhou">✗</span>` : "";
   return `<div class="line ${cls}"><span class="tool">${esc(a.tool)}</span>${mark}<span class="label">${esc(a.label)}</span></div>`;
@@ -131,6 +149,9 @@ function sessionHtml(s: Session): string {
     return `
       <div class="head">${title(s)}${contextChip(s)}${others > 0 ? ` <span class="count">+${others}</span>` : ""}${CLOSE}</div>
       <div class="history">${historyHtml(s)}</div>${contextWarning(s)}`;
+  }
+  if (s.status === "waiting" && s.question) {
+    return questionHtml(s, s.question);
   }
   if (s.status === "waiting") {
     return `<div class="head">${title(s)}${CLOSE}</div><div class="line">Tem uma pergunta pra você no terminal.</div>`;
