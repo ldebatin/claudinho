@@ -76,7 +76,17 @@ Claude Code ──(hooks HTTP)──▶ 127.0.0.1:47823/hook ──▶ Claudinho
   - **Windows:** Microsoft C++ Build Tools e WebView2 (já vem no Windows 10/11).
   - **Linux:** além dos pacotes do Tauri (WebKitGTK etc.), `libdbus-1-dev` para a integração com o Spotify.
 
-### Rodando
+### Instalando a versão pronta
+
+Baixe o instalador do seu sistema no [último Release](https://github.com/ldebatin/claudinho/releases/latest): `.dmg` (macOS; `aarch64` para Apple Silicon, `x64` para Intel), `.msi`/`.exe` (Windows) ou `.deb`/`.rpm`/`.AppImage` (Linux).
+
+> **macOS:** o app ainda não é assinado pela Apple. Se o sistema disser que ele "está danificado" ou que "não pode ser aberto", rode uma vez `xattr -cr /Applications/Claudinho.app` no Terminal.
+>
+> **Windows:** o SmartScreen pode avisar que o app é desconhecido; clique em **Mais informações → Executar assim mesmo**.
+
+Depois de instalado, o Claudinho **se atualiza sozinho**: ele procura versões novas ao abrir e a cada 6 horas, avisa na nuvem e mostra **Instalar atualização** no menu da barra. A instalação só acontece quando você clica, e o app reinicia no fim. Só são aceitas atualizações assinadas com a chave do projeto.
+
+### Rodando a partir do código
 
 ```bash
 npm install
@@ -106,6 +116,8 @@ As sessões do Claude Code abertas **depois** da instalação já aparecem no ma
 | Chamar o mascote de volta | traz o mascote para o canto da tela (útil se ele foi arremessado para outro monitor) |
 | Avisar músicas do Spotify | liga/desliga os avisos de música |
 | Instalar / Remover hooks no Claude Code | instala ou remove os hooks |
+| Claudinho X.Y.Z | versão instalada |
+| Procurar atualizações / Instalar atualização | procura uma versão nova ou instala a encontrada (o app reinicia) |
 | Sair do Claudinho | fecha o app |
 
 ### Arquivos do usuário
@@ -119,6 +131,20 @@ As sessões do Claude Code abertas **depois** da instalação já aparecem no ma
 ### Demonstrações
 
 Com o app aberto, rode `scripts/demo.sh` para ver todas as animações sem precisar do Claude Code. No passo do pedido de permissão, a demo espera você clicar na nuvem.
+
+## Lançando uma versão
+
+O GitHub Actions compila e testa nos três sistemas a cada PR (`.github/workflows/ci.yml`). Para publicar uma versão:
+
+```bash
+scripts/versao.sh 0.2.0                  # atualiza a versão (tauri.conf.json, Cargo.toml, package.json)
+# commit numa branch, PR e merge na main
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+A tag dispara `.github/workflows/release.yml`, que gera os instaladores de macOS (Apple Silicon e Intel), Windows e Linux, assina as atualizações e publica o Release com o `latest.json` que o app consulta.
+
+A assinatura usa a chave privada guardada no secret `TAURI_SIGNING_PRIVATE_KEY` do repositório; a chave pública fica em `src-tauri/tauri.conf.json`. **Se a chave privada for perdida, quem já tem o app instalado não consegue mais receber atualizações** e precisa reinstalar manualmente.
 
 ## Estrutura
 
@@ -135,8 +161,10 @@ src-tauri/src/             núcleo (Rust)
   state.rs                 estado das sessões, branch do Git e frases do que cada ferramenta faz
   hooks.rs                 instala, atualiza e remove os hooks no ~/.claude/settings.json
   config.rs                preferências em ~/.claudinho/config.json
+  updates.rs               atualização automática pelos Releases do GitHub
   spotify/                 música tocando no Spotify (mod.rs comum + macos.rs, windows.rs, linux.rs)
-scripts/                   demonstrações
+scripts/                   demonstrações e versao.sh (atualiza a versão do app)
+.github/workflows/         CI (testes nos 3 sistemas) e Release (instaladores + atualização)
 ```
 
 ## Próximos passos (ideias)
