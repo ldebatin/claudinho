@@ -158,6 +158,5 @@ button.close:hover { color: #1d1d1f; transform: none; }
 .hint { font-size: 10.5px; color: #8e8e96; font-style: italic; }
 .options b { font-weight: 600; font-size: 12px; }
 
-/* ---------- título: worktree · branch · pasta ---------- */
-.title-parts .t-sep { color: #b0b0b8; font-weight: 400; }
-.title-parts .t-folder { font-weight: 500; color: #55555d; }
+/* ---------- título de worktree ---------- */
+.wt-icon { color: #d97757; margin-right: 3px; font-weight: 700; }

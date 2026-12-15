@@ -34,7 +34,7 @@ Multiplataforma (macOS, Windows e Linux), feito com [Tauri 2](https://tauri.app)
 
 Fica acima do mascote (ou abaixo, se não houver espaço) e mostra:
 
-- **No título, worktree · branch · pasta** de onde o Claude está trabalhando (ex.: `18981 · ⎇ feature/18981 · TranspoFreteLibs`). A worktree é a pasta raiz do checkout, então duas abas na mesma branch, em worktrees diferentes, ficam distinguíveis. Partes repetidas aparecem uma vez só (ex.: na raiz do repositório, `transpofrete · ⎇ feature/16005`), e sem branch (HEAD destacado ou fora do Git) o título fica sem ela. Passando o mouse, aparece o caminho completo.
+- **No título, de onde é a sessão**: o nome da worktree, se o Claude está numa worktree (ex.: `⧉ 18981`); senão, a branch do Git (ex.: `⎇ feature/16005`); fora de um repositório, o nome da pasta. Assim, duas abas na mesma branch em worktrees diferentes ficam distinguíveis. Passando o mouse, aparecem o caminho completo e a branch da worktree.
 - **Quanto do contexto a conversa está usando**, ao lado do título (ex.: `152k · 74%`), em verde, amarelo ou vermelho. Acima de 90%, a nuvem avisa que a compactação automática deve acontecer em breve. O percentual usa o ponto em que a própria sessão já compactou antes; numa sessão que ainda não compactou, aparece só o total de tokens (o tamanho da janela varia por sessão e não aparece no transcript).
 - **Um histórico curto do turno**: as duas últimas ações, mais apagadas, e a atual em destaque (ex.: "Lendo CTe.java", "Rodar os testes", "Pensando…"). Uma ação rápida não some quando o Claude volta a pensar; ações que falharam aparecem com ✗.
 - **Pedidos de permissão** com os botões **Aprovar**, **Sempre**, **Negar** e **Terminal**.
@@ -155,7 +155,7 @@ A assinatura usa a chave privada guardada no secret `TAURI_SIGNING_PRIVATE_KEY` 
 src/                       interface (TypeScript, uma página para todas as janelas)
   main.ts                  carrega o módulo de cada janela
   pet.ts / .css            mascote: sprite SVG, animações, arrastar e arremessar
-  bubble.ts / .css         nuvem: título (worktree · branch · pasta), histórico, permissões e "Tocando agora"
+  bubble.ts / .css         nuvem: título (worktree, branch ou pasta), histórico, permissões e "Tocando agora"
   details.ts / .css        janela de detalhes
   shared.ts                tipos e regra de "humor" (qual animação mostrar)
 src-tauri/src/             núcleo (Rust)

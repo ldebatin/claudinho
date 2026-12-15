@@ -70,27 +70,18 @@ export const STATUS_TEXT: Record<Status, string> = {
   waiting: "esperando você",
 };
 
-/** Partes do título da sessão. */
-export type TitlePart = { kind: "worktree" | "branch" | "folder"; text: string };
-
 /**
- * Título da sessão: worktree · branch · pasta, sem repetir partes iguais (ex.:
- * a pasta atual é a própria raiz da worktree). Duas abas na mesma branch, em
- * worktrees diferentes, ficam distinguíveis.
+ * Título da sessão, uma coisa ou outra: o nome da worktree (se o Claude está
+ * numa worktree), senão a branch, senão o nome da pasta.
  */
-export function sessionTitleParts(s: Pick<Session, "worktree" | "branch" | "project">): TitlePart[] {
-  const parts: TitlePart[] = [];
-  const add = (kind: TitlePart["kind"], text: string | null) => {
-    if (text && !parts.some((p) => p.text === text)) parts.push({ kind, text });
-  };
-  add("worktree", s.worktree);
-  add("branch", s.branch);
-  add("folder", s.project);
-  return parts;
+export function sessionTitleParts(s: Pick<Session, "worktree" | "branch" | "project">): { kind: "worktree" | "branch" | "folder"; text: string } {
+  if (s.worktree) return { kind: "worktree", text: s.worktree };
+  if (s.branch) return { kind: "branch", text: s.branch };
+  return { kind: "folder", text: s.project };
 }
 
 export function sessionTitle(s: Pick<Session, "worktree" | "branch" | "project">): string {
-  return sessionTitleParts(s).map((p) => p.text).join(" · ");
+  return sessionTitleParts(s).text;
 }
 
 /** A partir de que fração do limite a nuvem avisa que a compactação está perto. */

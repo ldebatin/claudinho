@@ -147,15 +147,17 @@ fn short_path(path: &str, cwd: &str) -> String {
 /// Onde o Claude está no Git.
 #[derive(Debug, Default, PartialEq)]
 pub struct GitInfo {
-    /// Pasta raiz do checkout: o repositório principal ou a worktree (ex.: `18981`).
+    /// Nome da worktree (ex.: `18981`), só numa worktree criada com
+    /// `git worktree add`. No repositório principal e em submódulos é None.
     pub worktree: Option<String>,
     /// Branch atual (None em HEAD destacado).
     pub branch: Option<String>,
 }
 
 /// Lê o `.git` sem chamar o `git` (é barato a cada evento). Sobe as pastas até
-/// achar o `.git`: a pasta onde ele está é a raiz do checkout, que numa worktree
-/// é a própria worktree. Entende worktrees e submódulos (`.git` como arquivo).
+/// achar o `.git`. Numa worktree, o `.git` é um arquivo que aponta para
+/// `<repo>/.git/worktrees/<nome>`; a worktree é a pasta onde ele está.
+/// Submódulos também têm `.git` arquivo, mas apontam para `.git/modules/`.
 pub fn git_info(cwd: &str) -> GitInfo {
     if cwd.is_empty() {
         return GitInfo::default();
@@ -163,12 +165,15 @@ pub fn git_info(cwd: &str) -> GitInfo {
     let mut dir = Some(Path::new(cwd));
     while let Some(d) = dir {
         let dotgit = d.join(".git");
+        let mut linked = false;
         let head = if dotgit.is_dir() {
             Some(dotgit.join("HEAD"))
         } else if dotgit.is_file() {
             std::fs::read_to_string(&dotgit).ok().and_then(|txt| {
                 let gd = PathBuf::from(txt.trim().strip_prefix("gitdir:")?.trim());
-                Some(if gd.is_absolute() { gd } else { d.join(gd) }.join("HEAD"))
+                let gd = if gd.is_absolute() { gd } else { d.join(gd) };
+                linked = gd.parent().and_then(Path::file_name).is_some_and(|n| n == "worktrees");
+                Some(gd.join("HEAD"))
             })
         } else {
             dir = d.parent();
@@ -177,7 +182,7 @@ pub fn git_info(cwd: &str) -> GitInfo {
         let branch = head
             .and_then(|h| std::fs::read_to_string(h).ok())
             .and_then(|h| h.trim().strip_prefix("ref: refs/heads/").map(str::to_string));
-        let worktree = d.file_name().map(|n| n.to_string_lossy().to_string());
+        let worktree = linked.then(|| d.file_name().map(|n| n.to_string_lossy().to_string())).flatten();
         return GitInfo { worktree, branch };
     }
     GitInfo::default()
@@ -541,7 +546,7 @@ mod tests {
         std::fs::write(root.join("repo/.git/HEAD"), "ref: refs/heads/feature/card-123\n").unwrap();
         let info = git_info(sub.to_str().unwrap());
         assert_eq!(info.branch.as_deref(), Some("feature/card-123"));
-        assert_eq!(info.worktree.as_deref(), Some("repo"));
+        assert_eq!(info.worktree, None, "repositório principal não é worktree");
 
         // worktree: .git é um arquivo apontando para o gitdir
         let wt = root.join("wt");
@@ -555,6 +560,16 @@ mod tests {
         let info = git_info(wt.join("modulo").to_str().unwrap());
         assert_eq!(info.worktree.as_deref(), Some("wt"));
         assert_eq!(info.branch.as_deref(), Some("hotfix"));
+        // Submódulo também tem `.git` arquivo, mas não é worktree.
+        let md = root.join("repo/.git/modules/lib");
+        let sm = root.join("repo/lib");
+        std::fs::create_dir_all(&md).unwrap();
+        std::fs::create_dir_all(&sm).unwrap();
+        std::fs::write(md.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(sm.join(".git"), format!("gitdir: {}\n", md.display())).unwrap();
+        let info = git_info(sm.to_str().unwrap());
+        assert_eq!(info.worktree, None);
+        assert_eq!(info.branch.as_deref(), Some("main"));
         let info = git_info(wt.to_str().unwrap());
         assert_eq!(info.branch.as_deref(), Some("hotfix"));
         assert_eq!(info.worktree.as_deref(), Some("wt"));
@@ -563,7 +578,7 @@ mod tests {
         std::fs::write(root.join("repo/.git/HEAD"), "4f2a9c0d\n").unwrap();
         let info = git_info(sub.to_str().unwrap());
         assert_eq!(info.branch, None);
-        assert_eq!(info.worktree.as_deref(), Some("repo"), "sem branch, a worktree continua");
+        assert_eq!(info.worktree, None);
         let _ = std::fs::remove_dir_all(&root);
     }
 

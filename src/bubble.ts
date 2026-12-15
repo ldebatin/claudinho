@@ -2,7 +2,7 @@ import "./bubble.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  CONTEXT_WARN, contextUsage, decide, esc, focusSession, formatTokens, sessionTitleParts, subscribe,
+  CONTEXT_WARN, contextUsage, decide, esc, focusSession, formatTokens, sessionTitle, sessionTitleParts, subscribe,
   type Activity, type NowPlaying, type Session, type Snapshot,
 } from "./shared";
 
@@ -72,15 +72,12 @@ function permissionHtml(p: Snapshot["pending"][number]): string {
 }
 
 /** Título da nuvem: branch (com o ícone) ou pasta; a pasta completa fica na dica. */
-/** Título da nuvem: worktree · ⎇ branch · pasta; o caminho completo fica na dica. */
+/** Título da nuvem: worktree, senão branch, senão pasta. A dica mostra o resto. */
 function title(s: Pick<Session, "worktree" | "branch" | "project" | "cwd">): string {
-  const html = sessionTitleParts(s)
-    .map((p) => {
-      if (p.kind === "branch") return `<span class="t-branch"><span class="branch-icon">⎇</span>${esc(p.text)}</span>`;
-      return `<span class="t-${p.kind}">${esc(p.text)}</span>`;
-    })
-    .join(`<span class="t-sep"> · </span>`);
-  return `<b class="title-parts" title="${esc(s.cwd || s.project)}">${html}</b>`;
+  const part = sessionTitleParts(s);
+  const icon = part.kind === "worktree" ? `<span class="wt-icon">⧉</span>` : part.kind === "branch" ? `<span class="branch-icon">⎇</span>` : "";
+  const tip = [s.cwd || s.project, s.worktree && s.branch ? `branch ${s.branch}` : ""].filter(Boolean).join("\n");
+  return `<b title="${esc(tip)}">${icon}${esc(sessionTitle(s))}</b>`;
 }
 
 /** Indicador de contexto no título: "152k" ou "152k · 74%", colorido perto do limite. */
