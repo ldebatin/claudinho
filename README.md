@@ -25,6 +25,7 @@ Multiplataforma (macOS, Windows e Linux), feito com [Tauri 2](https://tauri.app)
   | Terminou o turno | feliz, com brilhinhos |
   | Parado há mais de 10 minutos | dorme (zzz) |
   | Pendurado no mouse / arremessado | esperneia / gira |
+  | Compactando a conversa | arruma as malas: a tampa abre e fecha, as coisas pulam para dentro |
   | Música nova no Spotify | põe fones de ouvido e dança, com notas musicais |
 
 - **Pedidos de permissão têm prioridade** sobre qualquer outra animação. Se o mascote estiver escondido, ele reaparece sozinho.
@@ -34,6 +35,7 @@ Multiplataforma (macOS, Windows e Linux), feito com [Tauri 2](https://tauri.app)
 Fica acima do mascote (ou abaixo, se não houver espaço) e mostra:
 
 - **No título, a branch do Git** onde o Claude está trabalhando (ex.: `⎇ feature/16005`). Fora de um repositório ou com HEAD destacado, mostra o nome da pasta. Passando o mouse, aparece o caminho completo.
+- **Quanto do contexto a conversa está usando**, ao lado do título (ex.: `152k · 74%`), em verde, amarelo ou vermelho. Acima de 90%, a nuvem avisa que a compactação automática deve acontecer em breve. O percentual usa o ponto em que a própria sessão já compactou antes; numa sessão que ainda não compactou, aparece só o total de tokens (o tamanho da janela varia por sessão e não aparece no transcript).
 - **Um histórico curto do turno**: as duas últimas ações, mais apagadas, e a atual em destaque (ex.: "Lendo CTe.java", "Rodar os testes", "Pensando…"). Uma ação rápida não some quando o Claude volta a pensar; ações que falharam aparecem com ✗.
 - **Pedidos de permissão** com os botões **Aprovar**, **Sempre**, **Negar** e **Terminal**.
 - **O resumo final** quando o Claude termina o turno.
@@ -60,7 +62,8 @@ Claude Code ──(hooks HTTP)──▶ 127.0.0.1:47823/hook ──▶ Claudinho
             ◀──────────── decisão allow/deny ◀──────────── clique em Aprovar/Negar
 ```
 
-- O Claude Code tem hooks do tipo `http`. O Claudinho registra um único endpoint para os eventos `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `Stop` e `SessionEnd`.
+- O Claude Code tem hooks do tipo `http`. O Claudinho registra um único endpoint para os eventos `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `PreCompact`, `Stop` e `SessionEnd`.
+- O uso de contexto vem do transcript da sessão (`transcript_path`): o app lê só o que foi acrescentado desde a última leitura.
 - No `PermissionRequest`, a requisição fica aberta até você clicar. Se ninguém responder em 2 minutos, ou se você clicar em **Terminal**, o app devolve uma resposta vazia e o Claude Code mostra o diálogo normal no terminal. **Ele nunca aprova sozinho.**
 - Se o app estiver fechado, os hooks falham sem bloquear nada e o Claude Code segue normalmente.
 - Os hooks levam um token (`~/.claudinho/token`) no header `x-claudinho-token`, para que páginas web ou outros processos não injetem eventos.
@@ -161,6 +164,7 @@ src-tauri/src/             núcleo (Rust)
   state.rs                 estado das sessões, branch do Git e frases do que cada ferramenta faz
   hooks.rs                 instala, atualiza e remove os hooks no ~/.claude/settings.json
   config.rs                preferências em ~/.claudinho/config.json
+  context.rs               uso de contexto lido do transcript (tokens e limite de compactação)
   updates.rs               atualização automática pelos Releases do GitHub
   spotify/                 música tocando no Spotify (mod.rs comum + macos.rs, windows.rs, linux.rs)
 scripts/                   demonstrações e versao.sh (atualiza a versão do app)

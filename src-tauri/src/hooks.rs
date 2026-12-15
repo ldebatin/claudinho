@@ -15,6 +15,7 @@ const EVENTS: &[(&str, u64)] = &[
     ("PostToolUseFailure", 5),
     ("PermissionRequest", 600),
     ("Notification", 5),
+    ("PreCompact", 5),
     ("Stop", 5),
     ("SessionEnd", 2),
 ];

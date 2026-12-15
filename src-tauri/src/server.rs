@@ -68,7 +68,17 @@ async fn hook(State(ctx): State<Ctx>, headers: HeaderMap, body: Bytes) -> Respon
         return permission(ctx, ev).await;
     }
 
-    let changed = store(&ctx.app).lock().unwrap().apply(&ev);
+    // Lido fora do lock: o transcript pode ser grande na primeira leitura.
+    let usage = ev.get("transcript_path").and_then(Value::as_str).and_then(crate::context::read);
+    let changed = {
+        let st = store(&ctx.app);
+        let mut st = st.lock().unwrap();
+        let mut changed = st.apply(&ev);
+        if let (Some(u), Some(id)) = (usage, ev.get("session_id").and_then(Value::as_str)) {
+            changed |= st.set_context(id, u);
+        }
+        changed
+    };
     if changed {
         broadcast(&ctx.app);
     }
