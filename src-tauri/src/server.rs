@@ -68,7 +68,17 @@ async fn hook(State(ctx): State<Ctx>, headers: HeaderMap, body: Bytes) -> Respon
         return permission(ctx, ev).await;
     }
 
-    let changed = store(&ctx.app).lock().unwrap().apply(&ev);
+    // Lido fora do lock: o transcript pode ser grande na primeira leitura.
+    let usage = ev.get("transcript_path").and_then(Value::as_str).and_then(crate::context::read);
+    let changed = {
+        let st = store(&ctx.app);
+        let mut st = st.lock().unwrap();
+        let mut changed = st.apply(&ev);
+        if let (Some(u), Some(id)) = (usage, ev.get("session_id").and_then(Value::as_str)) {
+            changed |= st.set_context(id, u);
+        }
+        changed
+    };
     if changed {
         broadcast(&ctx.app);
     }
@@ -132,6 +142,16 @@ impl Drop for PendingGuard {
 }
 
 async fn permission(ctx: Ctx, ev: Value) -> Response {
+    // Pergunta do Claude (AskUserQuestion) não é "posso?": não tem Aprovar/Negar.
+    // A nuvem mostra a pergunta e o terminal recebe a resposta vazia na hora,
+    // abrindo o diálogo normal de escolha.
+    if ev.get("tool_name").and_then(Value::as_str) == Some("AskUserQuestion") {
+        if store(&ctx.app).lock().unwrap().ask(&ev) {
+            broadcast(&ctx.app);
+        }
+        attention(&ctx.app);
+        return StatusCode::OK.into_response();
+    }
     let (tx, rx) = oneshot::channel();
     let id = store(&ctx.app).lock().unwrap().add_pending(&ev, tx);
     let guard = PendingGuard { app: ctx.app.clone(), id: id.clone() };

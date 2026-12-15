@@ -1,4 +1,5 @@
 mod config;
+mod context;
 mod hooks;
 mod server;
 mod spotify;

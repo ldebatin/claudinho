@@ -1,7 +1,10 @@
 import "./bubble.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { decide, esc, focusSession, sessionTitle, subscribe, type Activity, type NowPlaying, type Session, type Snapshot } from "./shared";
+import {
+  CONTEXT_WARN, contextUsage, decide, esc, focusSession, formatTokens, sessionTitle, subscribe,
+  type Activity, type NowPlaying, type Session, type Snapshot,
+} from "./shared";
 
 /** Quanto tempo a nuvem de "pronto" fica na tela. */
 const DONE_MS = 12_000;
@@ -47,7 +50,7 @@ function content(): [string, string] {
   }
   const s = focusSession(snap);
   if (!s) return ["", ""];
-  const key = `${s.id}:${s.status}:${s.current?.at ?? ""}:${s.recent[0]?.at ?? ""}:${s.finished_at ?? ""}`;
+  const key = `${s.id}:${s.status}:${s.question?.question ?? ""}:${s.current?.at ?? ""}:${s.recent[0]?.at ?? ""}:${s.finished_at ?? ""}:${s.compacting}`;
   return [key, sessionHtml(s)];
 }
 
@@ -74,6 +77,44 @@ function title(s: Pick<Session, "branch" | "project" | "cwd">): string {
   return `<b title="${esc(s.cwd || s.project)}">${icon}${esc(sessionTitle(s))}</b>`;
 }
 
+/** Indicador de contexto no título: "152k" ou "152k · 74%", colorido perto do limite. */
+function contextChip(s: Session): string {
+  const u = contextUsage(s);
+  if (!u) return "";
+  if (u.pct == null) {
+    return `<span class="ctx" title="Tokens na conversa. O percentual aparece depois da primeira compactação automática da sessão.">${formatTokens(u.tokens)}</span>`;
+  }
+  const pct = Math.round(u.pct * 100);
+  const level = u.pct >= CONTEXT_WARN ? "high" : u.pct >= 0.75 ? "warn" : "ok";
+  const title = `${u.tokens.toLocaleString("pt-BR")} tokens; a compactação automática desta sessão dispara perto de ${s.compact_at!.toLocaleString("pt-BR")}.`;
+  return `<span class="ctx ${level}" title="${esc(title)}">${formatTokens(u.tokens)} · ${pct}%</span>`;
+}
+
+/** Aviso abaixo do histórico quando a compactação está perto. */
+function contextWarning(s: Session): string {
+  const u = contextUsage(s);
+  if (!u || u.pct == null || u.pct < CONTEXT_WARN || s.compacting) return "";
+  return `<div class="line ctx-warning">Contexto em ${Math.round(u.pct * 100)}%: a compactação automática deve acontecer em breve.</div>`;
+}
+
+/** Pergunta do Claude: só informa; a resposta é no terminal. */
+function questionHtml(s: Session, q: NonNullable<Session["question"]>): string {
+  const tag = q.header ? `<span class="tool">${esc(q.header)}</span>` : "";
+  const options = q.options
+    .map((o, i) => `<li><span class="num">${i + 1}</span><span><b>${esc(o.label)}</b>${o.description ? `<small>${esc(truncate(o.description, 90))}</small>` : ""}</span></li>`)
+    .join("");
+  const notes = [
+    "Responda no terminal",
+    q.multi_select ? "pode escolher mais de uma" : "",
+    q.total > 1 ? `pergunta 1 de ${q.total}` : "",
+  ].filter(Boolean).join(" · ");
+  return `
+    <div class="head">${title(s)} · pergunta pra você${CLOSE}</div>
+    <div class="line">${tag}<span class="title">${esc(q.question)}</span></div>
+    ${options ? `<ol class="options">${options}</ol>` : ""}
+    <div class="hint">${notes}</div>`;
+}
+
 function activityLine(a: Activity, cls: string): string {
   const mark = cls.startsWith("past") && !a.ok ? `<span class="fail" title="falhou">✗</span>` : "";
   return `<div class="line ${cls}"><span class="tool">${esc(a.tool)}</span>${mark}<span class="label">${esc(a.label)}</span></div>`;
@@ -98,11 +139,19 @@ function historyHtml(s: Session): string {
 }
 
 function sessionHtml(s: Session): string {
+  if (s.compacting) {
+    return `
+      <div class="head">${title(s)}${contextChip(s)}${CLOSE}</div>
+      <div class="line now"><span class="tool">Compactar</span><span>Arrumando as malas: resumindo a conversa para liberar espaço…</span></div>`;
+  }
   if (s.status === "working") {
     const others = snap.sessions.filter((o) => o.status === "working").length - 1;
     return `
-      <div class="head">${title(s)}${others > 0 ? ` <span class="count">+${others}</span>` : ""}${CLOSE}</div>
-      <div class="history">${historyHtml(s)}</div>`;
+      <div class="head">${title(s)}${contextChip(s)}${others > 0 ? ` <span class="count">+${others}</span>` : ""}${CLOSE}</div>
+      <div class="history">${historyHtml(s)}</div>${contextWarning(s)}`;
+  }
+  if (s.status === "waiting" && s.question) {
+    return questionHtml(s, s.question);
   }
   if (s.status === "waiting") {
     return `<div class="head">${title(s)}${CLOSE}</div><div class="line">Tem uma pergunta pra você no terminal.</div>`;
@@ -111,7 +160,7 @@ function sessionHtml(s: Session): string {
     const n = s.tools_in_turn;
     const msg = s.last_message ? esc(truncate(s.last_message, 160)) : "Terminei!";
     return `
-      <div class="head">${title(s)} · pronto${n ? ` em ${n} aç${n > 1 ? "ões" : "ão"}` : ""}${CLOSE}</div>
+      <div class="head">${title(s)}${contextChip(s)} · pronto${n ? ` em ${n} aç${n > 1 ? "ões" : "ão"}` : ""}${CLOSE}</div>
       <div class="line done">${msg}</div>`;
   }
   return "";

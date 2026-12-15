@@ -9,6 +9,11 @@ use tokio::sync::oneshot;
 
 const RECENT_MAX: usize = 20;
 const WAITING_MAX_MS: u64 = 3 * 60 * 1000;
+/// Pergunta do Claude (AskUserQuestion) sem resposta por mais que isso some da nuvem.
+/// Recusar a pergunta gera evento, então este é só um limite de segurança.
+const QUESTION_MAX_MS: u64 = 30 * 60 * 1000;
+/// Uma compactação sem sinal de fim por mais que isso é dada como encerrada.
+const COMPACTING_MAX_MS: u64 = 5 * 60 * 1000;
 
 pub fn now_ms() -> u64 {
     SystemTime::now()
@@ -23,6 +28,24 @@ pub struct Activity {
     pub label: String,
     pub at: u64,
     pub ok: bool,
+}
+
+#[derive(Clone, Serialize)]
+pub struct QuestionOption {
+    pub label: String,
+    pub description: String,
+}
+
+/// Pergunta do Claude ao usuário (ferramenta AskUserQuestion), respondida no terminal.
+#[derive(Clone, Serialize)]
+pub struct Question {
+    /// Rótulo curto (ex.: "Distribuição").
+    pub header: String,
+    pub question: String,
+    pub options: Vec<QuestionOption>,
+    pub multi_select: bool,
+    /// Quantas perguntas vieram juntas (a nuvem mostra a primeira).
+    pub total: usize,
 }
 
 #[derive(Clone, Serialize)]
@@ -44,6 +67,18 @@ pub struct Session {
     pub last_message: Option<String>,
     pub updated_at: u64,
     pub finished_at: Option<u64>,
+    /// Tokens na conversa (lidos do transcript).
+    pub context_tokens: Option<u64>,
+    /// Onde a última compactação automática da sessão disparou.
+    pub compact_at: Option<u64>,
+    /// O Claude está compactando a conversa agora.
+    pub compacting: bool,
+    /// Pergunta aberta no terminal (AskUserQuestion).
+    pub question: Option<Question>,
+    #[serde(skip)]
+    pub compacting_since: u64,
+    #[serde(skip)]
+    pub compactions: u32,
 }
 
 #[derive(Clone, Serialize)]
@@ -201,10 +236,14 @@ impl Store {
         let mut sessions: Vec<Session> = self.sessions.values().cloned().collect();
         // Um "esperando você" antigo provavelmente já foi respondido no terminal
         // sem gerar evento (ex.: Esc): volta a "pronto".
-        let stale = now_ms().saturating_sub(WAITING_MAX_MS);
         for sess in sessions.iter_mut() {
-            if sess.status == "waiting" && sess.updated_at < stale {
+            let limit = if sess.question.is_some() { QUESTION_MAX_MS } else { WAITING_MAX_MS };
+            if sess.status == "waiting" && sess.updated_at < now_ms().saturating_sub(limit) {
                 sess.status = "idle".into();
+                sess.question = None;
+            }
+            if sess.compacting && now_ms().saturating_sub(sess.compacting_since) > COMPACTING_MAX_MS {
+                sess.compacting = false;
             }
         }
         sessions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -231,6 +270,12 @@ impl Store {
             last_message: None,
             updated_at: now_ms(),
             finished_at: None,
+            context_tokens: None,
+            compact_at: None,
+            compacting: false,
+            question: None,
+            compacting_since: 0,
+            compactions: 0,
         });
         session.updated_at = now_ms();
         // A pasta e a branch podem mudar no meio da sessão (cd, git checkout).
@@ -247,7 +292,27 @@ impl Store {
         let event = s(ev, "hook_event_name").unwrap_or("");
         // Eventos de subagentes não mudam o estado da sessão principal.
         let in_subagent = ev.get("agent_id").is_some() && event != "SubagentStop";
+        // Qualquer evento depois da compactação (o Claude voltou a trabalhar, o
+        // turno acabou, a sessão recomeçou compactada) encerra a animação.
+        if !matches!(event, "PreCompact" | "Notification") {
+            if let Some(sess) = s(ev, "session_id").and_then(|id| self.sessions.get_mut(id)) {
+                sess.compacting = false;
+                // A pergunta foi respondida (ou recusada) no terminal.
+                if !matches!(event, "PreToolUse") {
+                    sess.question = None;
+                }
+            }
+        }
         match event {
+            "PreCompact" => {
+                let sess = self.session(ev);
+                sess.compacting = true;
+                sess.compacting_since = now_ms();
+                sess.current = None;
+                if sess.status != "permission" {
+                    sess.status = "working".into();
+                }
+            }
             "SessionStart" => {
                 self.session(ev);
             }
@@ -358,6 +423,52 @@ impl Store {
         Some((p, tx))
     }
 
+    /// O Claude fez uma pergunta (AskUserQuestion): guarda para a nuvem mostrar.
+    /// A resposta é dada no terminal; não vira pedido de permissão.
+    pub fn ask(&mut self, ev: &Value) -> bool {
+        let questions = ev["tool_input"]["questions"].as_array().cloned().unwrap_or_default();
+        let Some(first) = questions.first() else { return false };
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let question = Question {
+            header: text(first, "header"),
+            question: truncate(&text(first, "question"), 300),
+            options: first["options"]
+                .as_array()
+                .map(|opts| {
+                    opts.iter()
+                        .map(|o| QuestionOption {
+                            label: truncate(&text(o, "label"), 80),
+                            description: truncate(&text(o, "description"), 160),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            multi_select: first.get("multiSelect").and_then(Value::as_bool).unwrap_or(false),
+            total: questions.len(),
+        };
+        let sess = self.session(ev);
+        sess.status = "waiting".into();
+        sess.current = None;
+        sess.question = Some(question);
+        true
+    }
+
+    /// Atualiza o uso de contexto lido do transcript. Uma compactação nova no
+    /// transcript também encerra a animação de "arrumando as malas".
+    pub fn set_context(&mut self, session_id: &str, usage: crate::context::Usage) -> bool {
+        let Some(sess) = self.sessions.get_mut(session_id) else { return false };
+        let before = (sess.context_tokens, sess.compact_at, sess.compacting);
+        sess.context_tokens = usage.tokens.or(sess.context_tokens);
+        sess.compact_at = usage.compact_at.or(sess.compact_at);
+        if usage.compactions > sess.compactions {
+            if sess.compactions > 0 || sess.compacting {
+                sess.compacting = false;
+            }
+            sess.compactions = usage.compactions;
+        }
+        before != (sess.context_tokens, sess.compact_at, sess.compacting)
+    }
+
     /// Esquece sessões sem atividade há mais de 3 horas.
     pub fn prune(&mut self) {
         let limit = now_ms().saturating_sub(3 * 60 * 60 * 1000);
@@ -424,6 +535,56 @@ mod tests {
         std::fs::write(root.join("repo/.git/HEAD"), "4f2a9c0d\n").unwrap();
         assert_eq!(git_branch(sub.to_str().unwrap()), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compactacao_liga_e_desliga() {
+        let mut st = Store::default();
+        st.apply(&ev(json!({"hook_event_name": "UserPromptSubmit", "prompt": "x"})));
+        st.apply(&ev(json!({"hook_event_name": "PreCompact", "trigger": "auto"})));
+        assert!(st.snapshot().sessions[0].compacting);
+        // O transcript registra a compactação: acabou.
+        let u = crate::context::Usage { tokens: Some(20_000), compact_at: Some(204_000), compactions: 1 };
+        assert!(st.set_context("s1", u));
+        let snap = st.snapshot();
+        assert!(!snap.sessions[0].compacting);
+        assert_eq!(snap.sessions[0].context_tokens, Some(20_000));
+        assert_eq!(snap.sessions[0].compact_at, Some(204_000));
+        // Próximo evento também encerra (ex.: compactação manual sem transcript).
+        st.apply(&ev(json!({"hook_event_name": "PreCompact", "trigger": "manual"})));
+        st.apply(&ev(json!({"hook_event_name": "SessionStart", "source": "compact"})));
+        assert!(!st.snapshot().sessions[0].compacting);
+    }
+
+    #[test]
+    fn pergunta_do_claude_nao_vira_permissao() {
+        let mut st = Store::default();
+        st.apply(&ev(json!({"hook_event_name": "UserPromptSubmit", "prompt": "x"})));
+        st.apply(&ev(json!({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {}})));
+        let pedido = ev(json!({
+            "hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion",
+            "tool_input": { "questions": [
+                { "header": "Distribuição", "question": "Como distribuir?", "multiSelect": false,
+                  "options": [ { "label": "Repo público", "description": "Mais simples" },
+                               { "label": "Privado", "description": "Sem atualização" } ] },
+                { "header": "Outra", "question": "?", "options": [] }
+            ] }
+        }));
+        assert!(st.ask(&pedido));
+        let snap = st.snapshot();
+        assert!(snap.pending.is_empty(), "não pode virar Aprovar/Negar");
+        let s = &snap.sessions[0];
+        assert_eq!(s.status, "waiting");
+        let q = s.question.as_ref().unwrap();
+        assert_eq!(q.header, "Distribuição");
+        assert_eq!(q.options.len(), 2);
+        assert_eq!(q.options[0].label, "Repo público");
+        assert_eq!(q.total, 2);
+        // Respondida no terminal: a ferramenta termina e a pergunta some.
+        st.apply(&ev(json!({"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {}})));
+        let s = &st.snapshot().sessions[0];
+        assert!(s.question.is_none());
+        assert_eq!(s.status, "working");
     }
 
     #[test]

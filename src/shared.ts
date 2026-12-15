@@ -17,6 +17,21 @@ export type Session = {
   last_message: string | null;
   updated_at: number;
   finished_at: number | null;
+  /** Tokens na conversa (lidos do transcript). */
+  context_tokens: number | null;
+  /** Onde a última compactação automática da sessão disparou. */
+  compact_at: number | null;
+  /** O Claude está compactando a conversa agora. */
+  compacting: boolean;
+  /** Pergunta do Claude aberta no terminal (AskUserQuestion). */
+  question: Question | null;
+};
+export type Question = {
+  header: string;
+  question: string;
+  options: { label: string; description: string }[];
+  multi_select: boolean;
+  total: number;
 };
 export type Pending = {
   id: string;
@@ -58,6 +73,26 @@ export function sessionTitle(s: Pick<Session, "branch" | "project">): string {
   return s.branch || s.project;
 }
 
+/** A partir de que fração do limite a nuvem avisa que a compactação está perto. */
+export const CONTEXT_WARN = 0.9;
+
+/** "152k", "1,2M". */
+export function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(".", ",")}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(n);
+}
+
+/**
+ * Uso do contexto. `pct` só existe quando a sessão já mostrou onde a
+ * compactação automática dispara (o tamanho da janela varia por sessão).
+ */
+export function contextUsage(s: Pick<Session, "context_tokens" | "compact_at">) {
+  if (s.context_tokens == null) return null;
+  const pct = s.compact_at ? Math.min(1, s.context_tokens / s.compact_at) : null;
+  return { tokens: s.context_tokens, pct };
+}
+
 export function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
@@ -83,7 +118,7 @@ export function decide(id: string, decision: string) {
 /** O que o mascote deve encenar agora, em ordem de prioridade. */
 export type Mood =
   | "alert" | "read" | "edit" | "bash" | "search" | "web" | "agent" | "think"
-  | "happy" | "wave" | "idle" | "sleep";
+  | "happy" | "wave" | "idle" | "sleep" | "pack";
 
 export function toolMood(tool: string): Mood {
   if (tool === "Read" || tool === "NotebookRead") return "read";
@@ -98,13 +133,15 @@ export function toolMood(tool: string): Mood {
 /** A sessão mais relevante para o mascote e a nuvem mostrarem. */
 export function focusSession(snap: Snapshot): Session | undefined {
   const by = (st: Status) => snap.sessions.find((s) => s.status === st);
-  return by("permission") ?? by("working") ?? by("waiting") ?? snap.sessions[0];
+  // Quem espera uma resposta sua vem antes de quem só está trabalhando.
+  return by("permission") ?? by("waiting") ?? by("working") ?? snap.sessions[0];
 }
 
 export function moodOf(snap: Snapshot): Mood {
   if (snap.pending.length) return "alert";
   const s = focusSession(snap);
   if (!s) return "sleep";
+  if (s.compacting) return "pack";
   if (s.status === "working") return s.current ? toolMood(s.current.tool) : "think";
   if (s.status === "waiting") return "wave";
   if (s.finished_at && Date.now() - s.finished_at < HAPPY_MS) return "happy";

@@ -209,3 +209,27 @@ html, body { background: transparent; overflow: hidden; user-select: none; -webk
   20% { opacity: 1; }
   100% { opacity: 0; transform: translate(1.2px, -2.6px) rotate(12deg); }
 }
+
+/* ---------- arrumando as malas (compactando a conversa) ---------- */
+#pet[data-mood="pack"] #suitcase,
+#pet[data-mood="pack"] #sweat { display: inline; }
+#pet[data-mood="pack"] #eyes { display: none; }
+#pet[data-mood="pack"] #eyes-closed { display: inline; }
+#pet[data-mood="pack"] #body { animation: push 1.2s ease-in-out infinite; transform-origin: 50% 100%; }
+#pet[data-mood="pack"] .arm { animation: press 1.2s ease-in-out infinite; }
+@keyframes push { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(.7px) scaleY(.96); } }
+@keyframes press { 0%, 100% { transform: translateY(2px); } 50% { transform: translateY(3.2px); } }
+/* A tampa abre e fecha, as coisas pulam para dentro. */
+#lid { animation: lid 1.2s ease-in-out infinite; transform-origin: 0% 100%; }
+@keyframes lid { 0%, 100% { transform: rotate(0); } 35%, 55% { transform: rotate(-38deg); } }
+#items rect { opacity: 0; animation: stuff 1.2s ease-in infinite; }
+#items .it2 { animation-delay: .4s; }
+#items .it3 { animation-delay: .8s; }
+@keyframes stuff {
+  0% { opacity: 0; transform: translate(0, -3px); }
+  25% { opacity: 1; transform: translate(0, -2px); }
+  60% { opacity: 1; transform: translate(0, 2px); }
+  61%, 100% { opacity: 0; transform: translate(0, 2px); }
+}
+#sweat { animation: sweat 1.2s ease-in infinite; }
+@keyframes sweat { 0% { opacity: 0; transform: translateY(0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(2.5px); } }
