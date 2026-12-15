@@ -233,6 +233,15 @@ fn set_bubble(app: AppHandle, width: f64, height: f64, visible: bool) {
     update_bubble(&app);
 }
 
+/// Fixa a sessão escolhida na lista do mascote (None volta ao foco automático).
+#[tauri::command]
+fn set_focus(app: AppHandle, id: Option<String>) {
+    let changed = app.state::<Arc<Mutex<Store>>>().lock().unwrap().set_focus(id);
+    if changed {
+        broadcast(&app);
+    }
+}
+
 #[tauri::command]
 fn open_details(app: AppHandle) {
     if let Some(w) = app.get_webview_window("details") {
@@ -421,6 +430,7 @@ pub fn run() {
             screen_bounds,
             set_bubble,
             open_details,
+            set_focus,
             truck_show,
             truck_hide
         ])

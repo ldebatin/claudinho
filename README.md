@@ -41,7 +41,9 @@ Fica acima do mascote (ou abaixo, se não houver espaço) e mostra:
 - **O resumo final** quando o Claude termina o turno.
 - **"Tocando agora"**, com capa do disco, música, artista e álbum, quando o Spotify troca de faixa.
 
-Clique no mascote (ou na nuvem) para abrir a **janela de detalhes**, com todas as sessões, prompts, histórico de ações e respostas finais.
+Clique no mascote para ver a **lista de sessões** na nuvem: uma linha por sessão, com o título (worktree, branch ou pasta), o status, o uso de contexto e há quanto tempo o turno está rodando. Clicar numa sessão **fixa** a nuvem e o mascote nela (📌); pedidos de permissão e perguntas de outras sessões continuam passando na frente. Clicar de novo na sessão fixada, ou em **Seguir automático**, volta ao foco automático. A lista fecha sozinha em 20 segundos, no × ou com Esc.
+
+Clique na nuvem (ou em **Abrir detalhes**, na lista) para abrir a **janela de detalhes**, com todas as sessões, prompts, histórico de ações e respostas finais.
 
 ### Spotify
 

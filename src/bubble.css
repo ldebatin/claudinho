@@ -160,3 +160,26 @@ button.close:hover { color: #1d1d1f; transform: none; }
 
 /* ---------- título de worktree ---------- */
 .wt-icon { color: #d97757; margin-right: 3px; font-weight: 700; }
+
+/* ---------- lista de sessões (clique no mascote) ---------- */
+.rows { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; min-width: 290px; }
+.row {
+  all: unset; box-sizing: border-box; cursor: pointer;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 4px 6px; border-radius: 7px; font-size: 12px;
+}
+.row:hover { background: #f1efe9; }
+.row.focused { background: #f6e7df; }
+.row .row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .row-title b { font-weight: 600; }
+.row .ctx { margin-left: 0; }
+.row .row-status { font-size: 10.5px; color: #6b6b73; white-space: nowrap; }
+.row .pin { font-size: 10px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #b0b0b8; flex-shrink: 0; }
+.dot.working { background: #d97757; animation: blink 1.2s ease-in-out infinite; }
+.dot.permission, .dot.waiting { background: #e0a100; }
+.dot.idle { background: #4caf50; }
+@keyframes blink { 50% { opacity: .35; } }
+.list-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 4px; }
+.link { all: unset; cursor: pointer; font-size: 11px; color: #c15f3c; font-weight: 600; }
+.link:hover { text-decoration: underline; }

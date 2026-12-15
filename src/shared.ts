@@ -46,7 +46,12 @@ export type Pending = {
   can_always: boolean;
   created_at: number;
 };
-export type Snapshot = { sessions: Session[]; pending: Pending[] };
+export type Snapshot = {
+  sessions: Session[];
+  pending: Pending[];
+  /** Sessão fixada pelo usuário na lista do mascote. */
+  focus?: string | null;
+};
 
 /** Música que começou a tocar no Spotify (evento "spotify-track"). */
 export type NowPlaying = {
@@ -108,6 +113,15 @@ export function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+/** "45s", "3 min", "1 h 12 min". */
+export function duration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+}
+
 export function ago(ts: number): string {
   const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
   if (s < 5) return "agora";
@@ -144,8 +158,9 @@ export function toolMood(tool: string): Mood {
 /** A sessão mais relevante para o mascote e a nuvem mostrarem. */
 export function focusSession(snap: Snapshot): Session | undefined {
   const by = (st: Status) => snap.sessions.find((s) => s.status === st);
-  // Quem espera uma resposta sua vem antes de quem só está trabalhando.
-  return by("permission") ?? by("waiting") ?? by("working") ?? snap.sessions[0];
+  // A sessão fixada na lista vale, mas quem espera uma resposta sua passa na frente.
+  const pinned = snap.sessions.find((s) => s.id === snap.focus);
+  return by("permission") ?? by("waiting") ?? pinned ?? by("working") ?? snap.sessions[0];
 }
 
 export function moodOf(snap: Snapshot): Mood {
