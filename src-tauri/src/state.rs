@@ -342,7 +342,7 @@ impl Session {
 }
 
 /// Primeira worktree que aparece nos caminhos absolutos do `tool_input`.
-fn worktree_in(input: &Value) -> Option<PathBuf> {
+pub(crate) fn worktree_in(input: &Value) -> Option<PathBuf> {
     static ABS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         // Unix (/...) e Windows (C:\... ou C:/...).
         regex::Regex::new(r#"(?:^|[\s'"=])(/[^\s'"`;|&()<>]+|[A-Za-z]:[\\/][^\s'"`;|&()<>]*)"#).unwrap()
@@ -535,7 +535,12 @@ impl Store {
     /// transcript também encerra a animação de "arrumando as malas".
     pub fn set_context(&mut self, session_id: &str, usage: crate::context::Usage) -> bool {
         let Some(sess) = self.sessions.get_mut(session_id) else { return false };
-        let before = (sess.context_tokens, sess.compact_at, sess.compacting);
+        let before = (sess.context_tokens, sess.compact_at, sess.compacting, sess.worktree.clone());
+        // Última worktree usada segundo o transcript (vale também depois de reiniciar o app).
+        if usage.work_root.is_some() && usage.work_root != sess.work_root {
+            sess.work_root = usage.work_root;
+            sess.refresh_git();
+        }
         sess.context_tokens = usage.tokens.or(sess.context_tokens);
         sess.compact_at = usage.compact_at.or(sess.compact_at);
         if usage.compactions > sess.compactions {
@@ -544,7 +549,7 @@ impl Store {
             }
             sess.compactions = usage.compactions;
         }
-        before != (sess.context_tokens, sess.compact_at, sess.compacting)
+        before != (sess.context_tokens, sess.compact_at, sess.compacting, sess.worktree.clone())
     }
 
     /// Esquece sessões sem atividade há mais de 3 horas.
@@ -643,7 +648,7 @@ mod tests {
         st.apply(&ev(json!({"hook_event_name": "PreCompact", "trigger": "auto"})));
         assert!(st.snapshot().sessions[0].compacting);
         // O transcript registra a compactação: acabou.
-        let u = crate::context::Usage { tokens: Some(20_000), compact_at: Some(204_000), compactions: 1 };
+        let u = crate::context::Usage { tokens: Some(20_000), compact_at: Some(204_000), compactions: 1, ..Default::default() };
         assert!(st.set_context("s1", u));
         let snap = st.snapshot();
         assert!(!snap.sessions[0].compacting);
