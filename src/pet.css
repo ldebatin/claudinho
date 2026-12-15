@@ -1,0 +1,211 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; }
+
+#pet {
+  width: 132px;
+  height: 96px;
+  cursor: grab;
+  touch-action: none;
+}
+#pet:active { cursor: grabbing; }
+#sprite { display: block; overflow: visible; }
+
+/* Cada parte gira/escala em torno de si mesma. */
+#sprite g, #sprite rect, #sprite text, #sprite ellipse {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* ---------- visibilidade por humor ---------- */
+.prop, #eyes-closed, #eyes-happy { display: none; }
+
+#pet[data-mood="sleep"] #eyes { display: none; }
+#pet[data-mood="sleep"] #eyes-closed,
+#pet[data-mood="sleep"] #zzz { display: inline; }
+
+#pet[data-mood="happy"] #eyes { display: none; }
+#pet[data-mood="happy"] #eyes-happy,
+#pet[data-mood="happy"] #sparkles { display: inline; }
+
+#pet[data-mood="think"] #dots,
+#pet[data-mood="read"] #book,
+#pet[data-mood="edit"] #keys,
+#pet[data-mood="bash"] #term,
+#pet[data-mood="search"] #glass,
+#pet[data-mood="web"] #globe,
+#pet[data-mood="agent"] #clone,
+#pet[data-mood="alert"] #bang { display: inline; }
+
+/* ---------- respiração e piscada (padrão) ---------- */
+#body { animation: bob 2.6s ease-in-out infinite; }
+#eyes { animation: blink 4.2s infinite; }
+
+@keyframes bob { 50% { transform: translateY(-0.35px); } }
+@keyframes blink { 0%, 93%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+
+/* ---------- dormindo ---------- */
+#pet[data-mood="sleep"] #body { animation: breathe 3.6s ease-in-out infinite; }
+#pet[data-mood="sleep"] #torso { transform-origin: bottom; }
+@keyframes breathe { 50% { transform: scaleY(.96) translateY(.3px); } }
+.z1 { animation: zfloat 2.4s ease-in-out infinite; }
+.z2 { animation: zfloat 2.4s ease-in-out .8s infinite; }
+@keyframes zfloat { 0% { opacity: 0; transform: translate(0, .8px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(.8px, -1.4px); } }
+
+/* ---------- pensando ---------- */
+#pet[data-mood="think"] #eyes { transform: translate(.4px, -.5px); animation: none; }
+#dots rect { animation: dot 1.2s infinite; }
+#dots .d2 { animation-delay: .2s; }
+#dots .d3 { animation-delay: .4s; }
+@keyframes dot { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+
+/* ---------- lendo ---------- */
+#pet[data-mood="read"] #eyes { animation: scan 1.6s ease-in-out infinite; }
+@keyframes scan { 0%, 100% { transform: translate(-.4px, .6px); } 50% { transform: translate(.4px, .6px); } }
+#pet[data-mood="read"] .arm { transform: translateY(1.5px); }
+
+/* ---------- editando (digitando) ---------- */
+#pet[data-mood="edit"] #eyes { transform: translateY(.7px); animation: none; }
+#pet[data-mood="edit"] #arm-l { animation: type .22s steps(1) infinite; }
+#pet[data-mood="edit"] #arm-r { animation: type .22s steps(1) .11s infinite; }
+@keyframes type { 0% { transform: translateY(2.6px); } 50% { transform: translateY(3.3px); } }
+
+/* ---------- terminal ---------- */
+#pet[data-mood="bash"] #eyes { transform: translate(.6px, -.2px); animation: none; }
+#pet[data-mood="bash"] #arm-r { animation: tap .5s ease-in-out infinite; }
+@keyframes tap { 50% { transform: translate(.4px, -1px); } }
+.t1 { animation: grow 1.4s steps(4) infinite; transform-origin: left; }
+.t2 { animation: grow 1.4s steps(5) .5s infinite; transform-origin: left; }
+@keyframes grow { 0% { transform: scaleX(0); } 70%, 100% { transform: scaleX(1); } }
+.term-cursor { animation: cursor .8s steps(1) infinite; }
+@keyframes cursor { 50% { opacity: 0; } }
+
+/* ---------- buscando ---------- */
+#pet[data-mood="search"] #eyes { transform: translateX(.6px); animation: none; }
+#glass { animation: sweep 1.8s ease-in-out infinite; }
+@keyframes sweep {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-.6px, .6px); }
+  50% { transform: translate(0, 1.2px); }
+  75% { transform: translate(.6px, .6px); }
+}
+#pet[data-mood="search"] #arm-r { transform: translate(.3px, -.8px); }
+
+/* ---------- web ---------- */
+#meridian { animation: spin-globe 1.6s linear infinite; }
+@keyframes spin-globe { 0% { transform: scaleX(1); } 50% { transform: scaleX(.1); } 100% { transform: scaleX(1); } }
+#pet[data-mood="web"] #eyes { transform: translate(.6px, -.5px); animation: none; }
+
+/* ---------- subagente ---------- */
+#clone { animation: hop .7s ease-in-out infinite; }
+@keyframes hop { 50% { transform: translateY(-1px); } }
+#pet[data-mood="agent"] #eyes { transform: translateX(-.6px); animation: none; }
+
+/* ---------- pedindo permissão ---------- */
+#pet[data-mood="alert"] #body { animation: hop-big .6s ease-in-out infinite; }
+#pet[data-mood="alert"] #eyes { transform: scale(1.35); animation: none; }
+#pet[data-mood="alert"] #arm-l { animation: wave-l .3s ease-in-out infinite alternate; }
+#pet[data-mood="alert"] #arm-r { animation: wave-r .3s ease-in-out infinite alternate; }
+#bang { animation: hop-big .6s ease-in-out infinite; }
+@keyframes hop-big { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-1.6px); } }
+@keyframes wave-l { from { transform: translateY(-1.5px); } to { transform: translateY(-3px); } }
+@keyframes wave-r { from { transform: translateY(-3px); } to { transform: translateY(-1.5px); } }
+
+/* ---------- feliz ---------- */
+#pet[data-mood="happy"] #body { animation: hop-big .8s ease-in-out infinite; }
+#pet[data-mood="happy"] .arm { transform: translateY(-1.5px); }
+#sparkles g { animation: twinkle 1s ease-in-out infinite; }
+#sparkles .s2 { animation-delay: .3s; }
+#sparkles .s3 { animation-delay: .6s; }
+@keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(.4); } 50% { opacity: 1; transform: scale(1); } }
+
+/* ---------- esperando você (acena) ---------- */
+#pet[data-mood="wave"] #arm-r { animation: wave 0.8s ease-in-out infinite; transform-origin: 0% 100%; }
+@keyframes wave { 0%, 100% { transform: translateY(-2.5px) rotate(-20deg); } 50% { transform: translateY(-2.5px) rotate(25deg); } }
+
+/* ---------- pendurado no mouse ---------- */
+#pet[data-mood="held"] #body { animation: none; }
+#pet[data-mood="held"] #eyes { transform: scale(1.3); animation: none; }
+#pet[data-mood="held"] .leg { animation: kick .18s ease-in-out infinite alternate; }
+#pet[data-mood="held"] .l2, #pet[data-mood="held"] .l4 { animation-delay: .09s; }
+#pet[data-mood="held"] .arm { transform: translateY(-2.5px); }
+@keyframes kick { from { transform: translateY(0); } to { transform: translateY(.8px); } }
+
+/* ---------- voando ---------- */
+#pet[data-mood="fly"] #body { animation: none; }
+#pet[data-mood="fly"] #eyes { display: none; }
+#pet[data-mood="fly"] #eyes-closed { display: inline; }
+#pet[data-mood="fly"] .arm { transform: translateY(-2.5px); }
+
+/* ---------- efeitos pontuais ---------- */
+#pet.squash-x #sprite { animation: squash-x .22s ease-out; }
+#pet.squash-y #sprite { animation: squash-y .22s ease-out; }
+@keyframes squash-x { 40% { transform: scale(.75, 1.15); } }
+@keyframes squash-y { 40% { transform: scale(1.2, .75); } }
+
+#pet.poke #sprite { animation: poke .3s ease-out; }
+@keyframes poke { 40% { transform: scale(1.1, .9); } }
+
+#pet.jump #sprite { animation: jump .5s cubic-bezier(.3,1.5,.5,1); }
+@keyframes jump { 40% { transform: translateY(-14px); } }
+
+/* ---------- atordoado (depois do atropelamento) ---------- */
+#eyes-x { display: none; }
+#pet[data-mood="dazed"] #eyes { display: none; }
+#pet[data-mood="dazed"] #eyes-x,
+#pet[data-mood="dazed"] #stars { display: inline; }
+#pet[data-mood="dazed"] #body { animation: woozy 1.4s ease-in-out infinite; transform-origin: 50% 100%; }
+#pet[data-mood="dazed"] .arm { transform: translateY(2px); }
+#pet[data-mood="dazed"] #eyes-x { animation: woozy-eyes 1.4s ease-in-out infinite; }
+@keyframes woozy { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@keyframes woozy-eyes { 0%, 100% { transform: translateX(-.3px); } 50% { transform: translateX(.3px); } }
+
+/* Estrelinhas girando em volta da cabeça (órbita achatada, mais apagadas "atrás"). */
+#stars .st { animation: orbit 1.2s linear infinite; }
+#stars .st2 { animation-delay: -.4s; }
+#stars .st3 { animation-delay: -.8s; }
+@keyframes orbit {
+  0%    { transform: translate(-5px, 0) scale(1); opacity: 1; }
+  12.5% { transform: translate(-3.5px, .9px) scale(1.1); opacity: 1; }
+  25%   { transform: translate(0, 1.3px) scale(1.2); opacity: 1; }
+  37.5% { transform: translate(3.5px, .9px) scale(1.1); opacity: 1; }
+  50%   { transform: translate(5px, 0) scale(1); opacity: .9; }
+  62.5% { transform: translate(3.5px, -.9px) scale(.8); opacity: .5; }
+  75%   { transform: translate(0, -1.3px) scale(.7); opacity: .4; }
+  87.5% { transform: translate(-3.5px, -.9px) scale(.8); opacity: .5; }
+  100%  { transform: translate(-5px, 0) scale(1); opacity: 1; }
+}
+
+/* Chacoalha a cabeça para se recompor. */
+#pet.shake #sprite { animation: shake-off .55s ease-in-out; }
+@keyframes shake-off {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px) rotate(-4deg); }
+  40% { transform: translateX(4px) rotate(4deg); }
+  60% { transform: translateX(-3px) rotate(-2deg); }
+  80% { transform: translateX(2px); }
+}
+
+/* ---------- ouvindo música (Spotify trocou de faixa) ---------- */
+#pet[data-mood="music"] #eyes { display: none; }
+#pet[data-mood="music"] #eyes-happy,
+#pet[data-mood="music"] #headphones,
+#pet[data-mood="music"] #notes { display: inline; }
+#pet[data-mood="music"] #body { animation: groove .5s ease-in-out infinite; transform-origin: 50% 100%; }
+#pet[data-mood="music"] #headphones { animation: groove .5s ease-in-out infinite; transform-origin: 50% 400%; }
+#pet[data-mood="music"] #arm-l { animation: beat .5s ease-in-out infinite; }
+#pet[data-mood="music"] #arm-r { animation: beat .5s ease-in-out .25s infinite; }
+@keyframes groove {
+  0%, 100% { transform: rotate(-5deg) translateY(0); }
+  25% { transform: rotate(0) translateY(-.5px); }
+  50% { transform: rotate(5deg) translateY(0); }
+  75% { transform: rotate(0) translateY(-.5px); }
+}
+@keyframes beat { 50% { transform: translateY(-1.8px); } }
+#notes text { animation: note-up 1.8s ease-out infinite; opacity: 0; }
+#notes .n2 { animation-delay: .6s; }
+#notes .n3 { animation-delay: 1.2s; }
+@keyframes note-up {
+  0% { opacity: 0; transform: translate(0, 1px) rotate(-10deg); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(1.2px, -2.6px) rotate(12deg); }
+}

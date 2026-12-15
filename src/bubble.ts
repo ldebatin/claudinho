@@ -1,0 +1,210 @@
+import "./bubble.css";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { decide, esc, focusSession, sessionTitle, subscribe, type Activity, type NowPlaying, type Session, type Snapshot } from "./shared";
+
+/** Quanto tempo a nuvem de "pronto" fica na tela. */
+const DONE_MS = 12_000;
+/** Quanto tempo o cartão "Tocando agora" fica na tela. */
+const MUSIC_MS = 9_000;
+/** Linhas do histórico enquanto trabalha: as últimas ações + a atual. */
+const HISTORY = 3;
+const SHADOW = 8; // espaço para a sombra em volta da nuvem
+const TAIL = 10; // altura do rabinho
+
+const root = document.getElementById("app")!;
+root.innerHTML = `<div id="wrap"><div id="bubble"></div><div id="tail"></div></div>`;
+const wrap = document.getElementById("wrap")!;
+const bubble = document.getElementById("bubble")!;
+
+let snap: Snapshot = { sessions: [], pending: [] };
+let lastHtml = "";
+let lastSize = "";
+/** Mensagem que o usuário dispensou no ×; volta a aparecer quando algo mudar. */
+let dismissed = "";
+let currentKey = "";
+
+/** Música que acabou de começar no Spotify, com a capa quando chegar. */
+let music: (NowPlaying & { until: number }) | null = null;
+
+const CLOSE = `<button class="close" data-close title="Dispensar">×</button>`;
+
+/** Devolve a chave da mensagem (para o ×) e o HTML. */
+function content(): [string, string] {
+  const p = snap.pending[0];
+  if (p) {
+    return [p.id, permissionHtml(p)];
+  }
+  if (music && Date.now() < music.until) {
+    return [`music:${music.id}`, musicHtml(music)];
+  }
+  const s = focusSession(snap);
+  if (!s) return ["", ""];
+  const key = `${s.id}:${s.status}:${s.current?.at ?? ""}:${s.recent[0]?.at ?? ""}:${s.finished_at ?? ""}`;
+  return [key, sessionHtml(s)];
+}
+
+function permissionHtml(p: Snapshot["pending"][number]): string {
+    const more = snap.pending.length > 1 ? `<span class="count">+${snap.pending.length - 1}</span>` : "";
+    const sess = snap.sessions.find((s) => s.id === p.session_id);
+    const lines = p.detail.split("\n");
+    const code = lines.slice(0, 6).join("\n") + (lines.length > 6 ? "\n…" : "");
+    return `
+      <div class="head">${title(sess ?? { branch: null, project: p.project, cwd: "" })} · ${esc(p.tool)} ${more}</div>
+      <div class="title">Posso ${esc(lowerFirst(p.title))}?</div>
+      <pre>${esc(code)}</pre>
+      <div class="actions">
+        <button class="ghost" data-id="${p.id}" data-decision="terminal" title="Responder no terminal">Terminal</button>
+        <button class="deny" data-id="${p.id}" data-decision="deny">Negar</button>
+        ${p.can_always ? `<button class="always" data-id="${p.id}" data-decision="always" title="Aprovar e não perguntar de novo">Sempre</button>` : ""}
+        <button class="approve" data-id="${p.id}" data-decision="allow">Aprovar</button>
+      </div>`;
+}
+
+/** Título da nuvem: branch (com o ícone) ou pasta; a pasta completa fica na dica. */
+function title(s: Pick<Session, "branch" | "project" | "cwd">): string {
+  const icon = s.branch ? `<span class="branch-icon">⎇</span>` : "";
+  return `<b title="${esc(s.cwd || s.project)}">${icon}${esc(sessionTitle(s))}</b>`;
+}
+
+function activityLine(a: Activity, cls: string): string {
+  const mark = cls.startsWith("past") && !a.ok ? `<span class="fail" title="falhou">✗</span>` : "";
+  return `<div class="line ${cls}"><span class="tool">${esc(a.tool)}</span>${mark}<span class="label">${esc(a.label)}</span></div>`;
+}
+
+/**
+ * Histórico curto do turno: as últimas ações (mais antiga em cima) e, por
+ * último, o que está acontecendo agora. Uma ação rápida não some quando o
+ * Claude volta a pensar.
+ */
+function historyHtml(s: Session): string {
+  const turn = s.turn_at ?? 0;
+  const past = s.recent
+    .filter((a) => a.at >= turn)
+    .slice(0, HISTORY - 1)
+    .reverse()
+    .map((a, i, arr) => activityLine(a, i === arr.length - 1 ? "past recent" : "past"));
+  const now = s.current
+    ? activityLine(s.current, "now")
+    : `<div class="line now thinking"><span class="label">Pensando…</span></div>`;
+  return past.join("") + now;
+}
+
+function sessionHtml(s: Session): string {
+  if (s.status === "working") {
+    const others = snap.sessions.filter((o) => o.status === "working").length - 1;
+    return `
+      <div class="head">${title(s)}${others > 0 ? ` <span class="count">+${others}</span>` : ""}${CLOSE}</div>
+      <div class="history">${historyHtml(s)}</div>`;
+  }
+  if (s.status === "waiting") {
+    return `<div class="head">${title(s)}${CLOSE}</div><div class="line">Tem uma pergunta pra você no terminal.</div>`;
+  }
+  if (s.finished_at && Date.now() - s.finished_at < DONE_MS) {
+    const n = s.tools_in_turn;
+    const msg = s.last_message ? esc(truncate(s.last_message, 160)) : "Terminei!";
+    return `
+      <div class="head">${title(s)} · pronto${n ? ` em ${n} aç${n > 1 ? "ões" : "ão"}` : ""}${CLOSE}</div>
+      <div class="line done">${msg}</div>`;
+  }
+  return "";
+}
+
+function musicHtml(m: NonNullable<typeof music>): string {
+  const cover = m.cover
+    ? `<img class="cover" src="${esc(m.cover)}" alt="">`
+    : `<div class="cover none">♪</div>`;
+  return `
+    <div class="music">
+      ${cover}
+      <div class="meta">
+        <div class="head"><span class="spotify-dot"></span>Tocando agora${CLOSE}</div>
+        <div class="song">${esc(m.name || "Sem título")}</div>
+        ${m.artist ? `<div class="artist">${esc(m.artist)}</div>` : ""}
+        ${m.album ? `<div class="album">${esc(m.album)}</div>` : ""}
+      </div>
+    </div>`;
+}
+
+/** Capa pelo oEmbed público do Spotify (sem login). */
+async function fetchCover(url: string): Promise<string | null> {
+  try {
+    const r = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(url)}`);
+    if (!r.ok) return null;
+    const data = await r.json();
+    return typeof data.thumbnail_url === "string" ? data.thumbnail_url : null;
+  } catch {
+    return null;
+  }
+}
+
+function lowerFirst(t: string) {
+  return t ? t[0].toLowerCase() + t.slice(1) : t;
+}
+
+function truncate(t: string, n: number) {
+  return t.length > n ? t.slice(0, n).trimEnd() + "…" : t;
+}
+
+function render() {
+  const [key, full] = content();
+  currentKey = key;
+  const html = key && key === dismissed ? "" : full;
+  if (html !== lastHtml) {
+    bubble.innerHTML = html;
+    lastHtml = html;
+  }
+  const visible = html !== "";
+  const r = bubble.getBoundingClientRect();
+  const w = Math.ceil(r.width) + SHADOW * 2;
+  const h = Math.ceil(r.height) + TAIL + SHADOW * 2;
+  const sizeKey = `${w}x${h}:${visible}`;
+  if (sizeKey !== lastSize) {
+    lastSize = sizeKey;
+    invoke("set_bubble", { width: w, height: h, visible });
+  }
+}
+
+// Clique nos botões decide; clique no resto da nuvem abre os detalhes.
+wrap.addEventListener("click", (e) => {
+  if ((e.target as HTMLElement).closest("[data-close]")) {
+    dismissed = currentKey;
+    render();
+    return;
+  }
+  const btn = (e.target as HTMLElement).closest("button[data-decision]") as HTMLButtonElement | null;
+  if (btn) {
+    btn.disabled = true;
+    decide(btn.dataset.id!, btn.dataset.decision!);
+    return;
+  }
+  if ((e.target as HTMLElement).closest("pre")) return; // deixa selecionar o comando
+  invoke("open_details");
+});
+
+listen<NowPlaying>("spotify-track", async (e) => {
+  const track = e.payload;
+  music = { ...track, until: Date.now() + MUSIC_MS };
+  render();
+  if (track.cover || !track.url) return;
+  const cover = await fetchCover(track.url);
+  if (cover && music?.id === track.id) {
+    music.cover = cover;
+    lastHtml = ""; // força redesenhar com a capa
+    render();
+  }
+});
+
+// A capa muda o tamanho da nuvem quando termina de carregar.
+bubble.addEventListener("load", () => render(), true);
+
+listen<{ side: "above" | "below"; tail: number }>("bubble-layout", (e) => {
+  wrap.dataset.side = e.payload.side;
+  wrap.style.setProperty("--tail-x", `${e.payload.tail - SHADOW}px`);
+});
+
+subscribe((s) => {
+  snap = s;
+  render();
+});
+setInterval(render, 1000);

@@ -1,0 +1,62 @@
+@font-face {
+  font-family: "Lincros";
+  src: url("./assets/Lincros.ttf") format("truetype");
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { background: transparent; overflow: hidden; pointer-events: none; }
+
+/* A faixa tem a altura do mascote (96px); as rodas pisam onde ficam os pés dele (88px). */
+#truck {
+  position: absolute;
+  left: 0;
+  top: 14px;
+  will-change: transform;
+}
+#truck-svg { display: block; overflow: visible; }
+/* Indo para a esquerda: espelha o desenho, sem mexer na posição. */
+#truck.left #truck-svg { transform: scaleX(-1); }
+/* ...mas o "TMS" e o símbolo nunca ficam espelhados. */
+#truck.left .no-flip { transform: scaleX(-1); }
+.logo { image-rendering: auto; }
+
+#truck-svg g, #truck-svg rect, #truck-svg circle, #truck-svg text, #truck-svg image {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Trepida na estrada. */
+#chassis { animation: rumble .12s steps(2) infinite; }
+@keyframes rumble { 50% { transform: translateY(-.25px); } }
+
+.spoke { animation: roll .18s linear infinite; }
+@keyframes roll { to { transform: rotate(360deg); } }
+
+#speed rect { opacity: .7; animation: streak .3s steps(2) infinite; }
+#speed .sl2 { animation-delay: .1s; }
+#speed .sl3 { animation-delay: .2s; }
+@keyframes streak { 50% { opacity: .15; transform: translateX(-1px); } }
+
+#smoke circle { opacity: 0; animation: puff .5s ease-out infinite; }
+#smoke .p2 { animation-delay: .25s; }
+@keyframes puff {
+  0% { opacity: .8; transform: translate(0, 0) scale(.6); }
+  100% { opacity: 0; transform: translate(-3px, -2px) scale(1.6); }
+}
+
+.headlight { animation: flash .25s steps(1) infinite; }
+@keyframes flash { 50% { opacity: .5; } }
+
+#bam {
+  position: absolute;
+  top: 4px;
+  opacity: 0;
+  transform: scale(.2);
+}
+#bam.pop { animation: bam .55s cubic-bezier(.2, 1.6, .4, 1) forwards; }
+@keyframes bam {
+  0% { opacity: 1; transform: scale(.2) rotate(-12deg); }
+  35% { opacity: 1; transform: scale(1.15) rotate(6deg); }
+  75% { opacity: 1; transform: scale(1) rotate(0); }
+  100% { opacity: 0; transform: scale(.9); }
+}

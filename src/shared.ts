@@ -1,0 +1,113 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+export type Activity = { tool: string; label: string; at: number; ok: boolean };
+export type Status = "working" | "permission" | "idle" | "waiting";
+export type Session = {
+  id: string;
+  project: string;
+  cwd: string;
+  branch: string | null;
+  status: Status;
+  prompt: string | null;
+  current: Activity | null;
+  recent: Activity[];
+  tools_in_turn: number;
+  turn_at: number | null;
+  last_message: string | null;
+  updated_at: number;
+  finished_at: number | null;
+};
+export type Pending = {
+  id: string;
+  session_id: string;
+  project: string;
+  tool: string;
+  title: string;
+  detail: string;
+  description: string | null;
+  can_always: boolean;
+  created_at: number;
+};
+export type Snapshot = { sessions: Session[]; pending: Pending[] };
+
+/** Música que começou a tocar no Spotify (evento "spotify-track"). */
+export type NowPlaying = {
+  id: string;
+  name: string;
+  artist: string;
+  album: string;
+  /** Link da faixa no open.spotify.com, para buscar a capa. */
+  url: string | null;
+  /** Capa já pronta (Windows: data URL; Linux: link), quando o sistema fornece. */
+  cover: string | null;
+};
+
+/** Quanto tempo o mascote fica comemorando depois de um turno. */
+export const HAPPY_MS = 8_000;
+
+export const STATUS_TEXT: Record<Status, string> = {
+  working: "trabalhando",
+  permission: "pedindo permissão",
+  idle: "pronto",
+  waiting: "esperando você",
+};
+
+/** Título da sessão: a branch do Git ou, sem branch, o nome da pasta. */
+export function sessionTitle(s: Pick<Session, "branch" | "project">): string {
+  return s.branch || s.project;
+}
+
+export function esc(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+export function ago(ts: number): string {
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (s < 5) return "agora";
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`;
+}
+
+/** Recebe o estado atual e todas as mudanças seguintes. */
+export function subscribe(fn: (s: Snapshot) => void) {
+  listen<Snapshot>("state", (e) => fn(e.payload));
+  invoke<Snapshot>("get_state").then(fn);
+}
+
+export function decide(id: string, decision: string) {
+  return invoke("decide", { id, decision }).catch((err) => console.warn(err));
+}
+
+/** O que o mascote deve encenar agora, em ordem de prioridade. */
+export type Mood =
+  | "alert" | "read" | "edit" | "bash" | "search" | "web" | "agent" | "think"
+  | "happy" | "wave" | "idle" | "sleep";
+
+export function toolMood(tool: string): Mood {
+  if (tool === "Read" || tool === "NotebookRead") return "read";
+  if (["Edit", "MultiEdit", "Write", "NotebookEdit", "TodoWrite"].includes(tool)) return "edit";
+  if (tool === "Bash" || tool === "BashOutput" || tool === "KillShell") return "bash";
+  if (tool === "Grep" || tool === "Glob") return "search";
+  if (tool === "WebFetch" || tool === "WebSearch") return "web";
+  if (tool === "Task" || tool === "Agent") return "agent";
+  return "think";
+}
+
+/** A sessão mais relevante para o mascote e a nuvem mostrarem. */
+export function focusSession(snap: Snapshot): Session | undefined {
+  const by = (st: Status) => snap.sessions.find((s) => s.status === st);
+  return by("permission") ?? by("working") ?? by("waiting") ?? snap.sessions[0];
+}
+
+export function moodOf(snap: Snapshot): Mood {
+  if (snap.pending.length) return "alert";
+  const s = focusSession(snap);
+  if (!s) return "sleep";
+  if (s.status === "working") return s.current ? toolMood(s.current.tool) : "think";
+  if (s.status === "waiting") return "wave";
+  if (s.finished_at && Date.now() - s.finished_at < HAPPY_MS) return "happy";
+  // Sem atividade há mais de 10 minutos: cochila.
+  return Date.now() - s.updated_at > 10 * 60_000 ? "sleep" : "idle";
+}
