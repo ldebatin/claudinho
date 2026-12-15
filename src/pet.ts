@@ -103,6 +103,23 @@ const SPRITE = `
     <g class="st st2"><rect x="11.8" y="2.7" width=".4" height="1.3"/><rect x="11.35" y="3.15" width="1.3" height=".4"/></g>
     <g class="st st3"><rect x="11.75" y="2.6" width=".5" height="1.6"/><rect x="11.2" y="3.15" width="1.6" height=".5"/></g>
   </g>
+  <g id="suitcase" class="prop">
+    <g id="items">
+      <rect class="it1" x="7.4" y="9.4" width="2.2" height="1.6" fill="#60a5fa"/>
+      <rect class="it2" x="11" y="9.2" width="1.8" height="2" fill="#f4efe4"/>
+      <rect class="it3" x="14.2" y="9.5" width="1.6" height="1.4" fill="#f472b6"/>
+    </g>
+    <rect x="4.6" y="11.6" width="14.8" height="4.8" fill="#8b5a2b"/>
+    <rect x="4.6" y="11.6" width="14.8" height=".5" fill="#a66d38"/>
+    <rect x="8.2" y="11.6" width=".7" height="4.8" fill="#5e3b1a"/>
+    <rect x="15.1" y="11.6" width=".7" height="4.8" fill="#5e3b1a"/>
+    <rect x="11.4" y="13.4" width="1.2" height=".9" fill="#d4a017"/>
+    <g id="lid"><rect x="4.4" y="10.8" width="15.2" height="1" fill="#6f4520"/></g>
+  </g>
+  <g id="sweat" class="prop">
+    <rect x="17.8" y="6.2" width=".7" height=".9" fill="#7dd3fc"/>
+    <rect x="17.95" y="5.7" width=".4" height=".5" fill="#7dd3fc"/>
+  </g>
   <g id="headphones" class="prop">
     <rect x="6.6" y="4.4" width="10.8" height=".8" fill="#2c2c31"/>
     <rect x="5.8" y="4.9" width=".9" height="2.4" fill="#2c2c31"/>

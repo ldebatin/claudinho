@@ -9,6 +9,8 @@ use tokio::sync::oneshot;
 
 const RECENT_MAX: usize = 20;
 const WAITING_MAX_MS: u64 = 3 * 60 * 1000;
+/// Uma compactação sem sinal de fim por mais que isso é dada como encerrada.
+const COMPACTING_MAX_MS: u64 = 5 * 60 * 1000;
 
 pub fn now_ms() -> u64 {
     SystemTime::now()
@@ -44,6 +46,16 @@ pub struct Session {
     pub last_message: Option<String>,
     pub updated_at: u64,
     pub finished_at: Option<u64>,
+    /// Tokens na conversa (lidos do transcript).
+    pub context_tokens: Option<u64>,
+    /// Onde a última compactação automática da sessão disparou.
+    pub compact_at: Option<u64>,
+    /// O Claude está compactando a conversa agora.
+    pub compacting: bool,
+    #[serde(skip)]
+    pub compacting_since: u64,
+    #[serde(skip)]
+    pub compactions: u32,
 }
 
 #[derive(Clone, Serialize)]
@@ -206,6 +218,9 @@ impl Store {
             if sess.status == "waiting" && sess.updated_at < stale {
                 sess.status = "idle".into();
             }
+            if sess.compacting && now_ms().saturating_sub(sess.compacting_since) > COMPACTING_MAX_MS {
+                sess.compacting = false;
+            }
         }
         sessions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
         Snapshot {
@@ -231,6 +246,11 @@ impl Store {
             last_message: None,
             updated_at: now_ms(),
             finished_at: None,
+            context_tokens: None,
+            compact_at: None,
+            compacting: false,
+            compacting_since: 0,
+            compactions: 0,
         });
         session.updated_at = now_ms();
         // A pasta e a branch podem mudar no meio da sessão (cd, git checkout).
@@ -247,7 +267,23 @@ impl Store {
         let event = s(ev, "hook_event_name").unwrap_or("");
         // Eventos de subagentes não mudam o estado da sessão principal.
         let in_subagent = ev.get("agent_id").is_some() && event != "SubagentStop";
+        // Qualquer evento depois da compactação (o Claude voltou a trabalhar, o
+        // turno acabou, a sessão recomeçou compactada) encerra a animação.
+        if !matches!(event, "PreCompact" | "Notification") {
+            if let Some(sess) = s(ev, "session_id").and_then(|id| self.sessions.get_mut(id)) {
+                sess.compacting = false;
+            }
+        }
         match event {
+            "PreCompact" => {
+                let sess = self.session(ev);
+                sess.compacting = true;
+                sess.compacting_since = now_ms();
+                sess.current = None;
+                if sess.status != "permission" {
+                    sess.status = "working".into();
+                }
+            }
             "SessionStart" => {
                 self.session(ev);
             }
@@ -358,6 +394,22 @@ impl Store {
         Some((p, tx))
     }
 
+    /// Atualiza o uso de contexto lido do transcript. Uma compactação nova no
+    /// transcript também encerra a animação de "arrumando as malas".
+    pub fn set_context(&mut self, session_id: &str, usage: crate::context::Usage) -> bool {
+        let Some(sess) = self.sessions.get_mut(session_id) else { return false };
+        let before = (sess.context_tokens, sess.compact_at, sess.compacting);
+        sess.context_tokens = usage.tokens.or(sess.context_tokens);
+        sess.compact_at = usage.compact_at.or(sess.compact_at);
+        if usage.compactions > sess.compactions {
+            if sess.compactions > 0 || sess.compacting {
+                sess.compacting = false;
+            }
+            sess.compactions = usage.compactions;
+        }
+        before != (sess.context_tokens, sess.compact_at, sess.compacting)
+    }
+
     /// Esquece sessões sem atividade há mais de 3 horas.
     pub fn prune(&mut self) {
         let limit = now_ms().saturating_sub(3 * 60 * 60 * 1000);
@@ -424,6 +476,25 @@ mod tests {
         std::fs::write(root.join("repo/.git/HEAD"), "4f2a9c0d\n").unwrap();
         assert_eq!(git_branch(sub.to_str().unwrap()), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compactacao_liga_e_desliga() {
+        let mut st = Store::default();
+        st.apply(&ev(json!({"hook_event_name": "UserPromptSubmit", "prompt": "x"})));
+        st.apply(&ev(json!({"hook_event_name": "PreCompact", "trigger": "auto"})));
+        assert!(st.snapshot().sessions[0].compacting);
+        // O transcript registra a compactação: acabou.
+        let u = crate::context::Usage { tokens: Some(20_000), compact_at: Some(204_000), compactions: 1 };
+        assert!(st.set_context("s1", u));
+        let snap = st.snapshot();
+        assert!(!snap.sessions[0].compacting);
+        assert_eq!(snap.sessions[0].context_tokens, Some(20_000));
+        assert_eq!(snap.sessions[0].compact_at, Some(204_000));
+        // Próximo evento também encerra (ex.: compactação manual sem transcript).
+        st.apply(&ev(json!({"hook_event_name": "PreCompact", "trigger": "manual"})));
+        st.apply(&ev(json!({"hook_event_name": "SessionStart", "source": "compact"})));
+        assert!(!st.snapshot().sessions[0].compacting);
     }
 
     #[test]
