@@ -36,6 +36,9 @@ let music: (NowPlaying & { until: number }) | null = null;
 
 const CLOSE = `<button class="close" data-close title="Dispensar">×</button>`;
 
+/** Pedido de permissão escolhido nas setas (null: o mais antigo). */
+let pendingPick: string | null = null;
+
 /** Lista de sessões aberta pelo clique no mascote; fecha sozinha sem uso. */
 let listUntil = 0;
 const LIST_MS = 20_000;
@@ -49,7 +52,7 @@ const STATUS_LABEL: Record<Session["status"], string> = {
 
 /** Devolve a chave da mensagem (para o ×) e o HTML. */
 function content(): [string, string] {
-  const p = snap.pending[0];
+  const p = snap.pending.find((x) => x.id === pendingPick) ?? snap.pending[0];
   if (p) {
     return [p.id, permissionHtml(p)];
   }
@@ -93,7 +96,12 @@ function listHtml(): string {
 }
 
 function permissionHtml(p: Snapshot["pending"][number]): string {
-    const more = snap.pending.length > 1 ? `<span class="count">+${snap.pending.length - 1}</span>` : "";
+    // Vários pedidos ao mesmo tempo (abas diferentes): "1 de 2" com setas.
+    const total = snap.pending.length;
+    const pos = snap.pending.indexOf(p) + 1;
+    const more = total > 1
+      ? `<span class="queue"><button class="nav" data-nav="-1" title="Pedido anterior"${pos === 1 ? " disabled" : ""}>‹</button>${pos} de ${total}<button class="nav" data-nav="1" title="Próximo pedido"${pos === total ? " disabled" : ""}>›</button></span>`
+      : "";
     const sess = snap.sessions.find((s) => s.id === p.session_id);
     const lines = p.detail.split("\n");
     const code = lines.slice(0, 6).join("\n") + (lines.length > 6 ? "\n…" : "");
@@ -268,6 +276,14 @@ wrap.addEventListener("click", (e) => {
   if (target.closest("[data-close]")) {
     if (currentKey === "list") listUntil = 0;
     else dismissed = currentKey;
+    render();
+    return;
+  }
+  const nav = target.closest("button[data-nav]") as HTMLButtonElement | null;
+  if (nav) {
+    const cur = snap.pending.findIndex((x) => x.id === currentKey);
+    const next = snap.pending[cur + Number(nav.dataset.nav)];
+    if (next) pendingPick = next.id;
     render();
     return;
   }

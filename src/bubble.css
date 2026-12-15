@@ -79,7 +79,9 @@ pre {
   cursor: text;
 }
 
-.actions { display: flex; gap: 5px; justify-content: flex-end; padding-top: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; padding-top: 2px; }
+.actions .ghost { padding-left: 2px; padding-right: 4px; margin-right: auto; }
+#bubble:has(.actions) { max-width: 330px; }
 button {
   font: inherit; font-size: 11.5px; font-weight: 700;
   border: 2px solid #1d1d1f; border-radius: 99px;
@@ -183,3 +185,16 @@ button.close:hover { color: #1d1d1f; transform: none; }
 .list-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 4px; }
 .link { all: unset; cursor: pointer; font-size: 11px; color: #c15f3c; font-weight: 600; }
 .link:hover { text-decoration: underline; }
+
+/* ---------- fila de pedidos de permissão ---------- */
+.queue {
+  display: inline-flex; align-items: center; gap: 2px; margin-left: 6px;
+  font-size: 10.5px; font-weight: 700; color: #92400e; background: #fef3c7;
+  border-radius: 99px; padding: 0 3px; white-space: nowrap;
+}
+.queue .nav {
+  all: unset; cursor: pointer; width: 14px; text-align: center; font-size: 12px; line-height: 15px;
+  border-radius: 50%;
+}
+.queue .nav:hover:not(:disabled) { background: #fde68a; }
+.queue .nav:disabled { opacity: .3; cursor: default; }

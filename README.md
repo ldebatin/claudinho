@@ -43,6 +43,8 @@ Fica acima do mascote (ou abaixo, se não houver espaço) e mostra:
 
 Clique no mascote para ver a **lista de sessões** na nuvem: uma linha por sessão, com o título (worktree, branch ou pasta), o status, o uso de contexto e há quanto tempo o turno está rodando. Clicar numa sessão **fixa** a nuvem e o mascote nela (📌); pedidos de permissão e perguntas de outras sessões continuam passando na frente. Clicar de novo na sessão fixada, ou em **Seguir automático**, volta ao foco automático. A lista fecha sozinha em 20 segundos, no × ou com Esc.
 
+Quando duas abas pedem permissão ao mesmo tempo, a nuvem mostra **"1 de 2"** com setas para ver cada pedido; decidir um passa para o próximo.
+
 Quando um turno de **3 minutos ou mais** termina, o Claudinho manda uma **notificação do sistema** com o título da sessão, a duração e o começo da resposta final, para você saber que pode voltar ao terminal. Para testar sem esperar: `curl -X POST -H "x-claudinho-token: $(cat ~/.claudinho/token)" 127.0.0.1:47823/demo/turno-longo`.
 
 Clique na nuvem (ou em **Abrir detalhes**, na lista) para abrir a **janela de detalhes**, com todas as sessões, prompts, histórico de ações e respostas finais.
