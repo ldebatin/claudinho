@@ -4,6 +4,7 @@ mod server;
 mod spotify;
 mod state;
 mod tms;
+mod updates;
 
 use serde::Serialize;
 use state::{Decision, Store};
@@ -303,17 +304,35 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         spotify::is_enabled(),
         None::<&str>,
     )?;
+    let version = MenuItem::with_id(
+        app,
+        "version",
+        format!("Claudinho {}", app.package_info().version),
+        false,
+        None::<&str>,
+    )?;
+    let update = match updates::available_version(app) {
+        Some(v) => MenuItem::with_id(app, "update-install", format!("⬆ Instalar atualização {v} (reinicia)"), true, None::<&str>)?,
+        None if updates::is_installing(app) => {
+            MenuItem::with_id(app, "update-busy", "Instalando atualização…", false, None::<&str>)?
+        }
+        None => MenuItem::with_id(app, "update-check", "Procurar atualizações", true, None::<&str>)?,
+    };
+    let s4 = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Sair do Claudinho", true, None::<&str>)?;
     let s1 = PredefinedMenuItem::separator(app)?;
     let s2 = PredefinedMenuItem::separator(app)?;
     let s3 = PredefinedMenuItem::separator(app)?;
     Menu::with_items(
         app,
-        &[&status, &s1, &details, &visibility, &recall, &demo_truck, &spotify, &s2, &toggle, &s3, &quit],
+        &[
+            &status, &s1, &details, &visibility, &recall, &demo_truck, &spotify, &s2, &toggle, &s3, &version,
+            &update, &s4, &quit,
+        ],
     )
 }
 
-fn refresh_tray(app: &AppHandle) {
+pub(crate) fn refresh_tray(app: &AppHandle) {
     if let (Ok(menu), Some(tray)) = (tray_menu(app), app.tray_by_id("main")) {
         let _ = tray.set_menu(Some(menu));
     }
@@ -324,6 +343,11 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
         "quit" => app.exit(0),
         "details" => open_details(app.clone()),
         "demo-truck" => demo(app, "truck"),
+        "update-check" => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { updates::check(&app, true).await });
+        }
+        "update-install" => updates::install(app),
         "spotify" => {
             spotify::set_enabled(!spotify::is_enabled());
             refresh_tray(app);
@@ -384,6 +408,8 @@ pub fn run() {
         .manage(store)
         .manage(Token(token.clone()))
         .manage(Mutex::new(Pet::default()))
+        .manage(Mutex::new(updates::Updates::default()))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_state,
             decide,
@@ -430,6 +456,8 @@ pub fn run() {
                     broadcast(&h);
                 }
             });
+
+            updates::start(&handle);
 
             let menu = tray_menu(&handle)?;
             TrayIconBuilder::with_id("main")

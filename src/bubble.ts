@@ -24,6 +24,10 @@ let lastSize = "";
 let dismissed = "";
 let currentKey = "";
 
+/** Aviso curto do próprio app (ex.: atualização disponível). */
+let notice: { text: string; until: number } | null = null;
+const NOTICE_MS = 10_000;
+
 /** Música que acabou de começar no Spotify, com a capa quando chegar. */
 let music: (NowPlaying & { until: number }) | null = null;
 
@@ -34,6 +38,9 @@ function content(): [string, string] {
   const p = snap.pending[0];
   if (p) {
     return [p.id, permissionHtml(p)];
+  }
+  if (notice && Date.now() < notice.until) {
+    return [`notice:${notice.text}`, `<div class="head"><b>Claudinho</b>${CLOSE}</div><div class="line">${esc(notice.text)}</div>`];
   }
   if (music && Date.now() < music.until) {
     return [`music:${music.id}`, musicHtml(music)];
@@ -180,6 +187,11 @@ wrap.addEventListener("click", (e) => {
   }
   if ((e.target as HTMLElement).closest("pre")) return; // deixa selecionar o comando
   invoke("open_details");
+});
+
+listen<string>("app-notice", (e) => {
+  notice = { text: e.payload, until: Date.now() + NOTICE_MS };
+  render();
 });
 
 listen<NowPlaying>("spotify-track", async (e) => {
