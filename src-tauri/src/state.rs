@@ -106,6 +106,8 @@ pub struct Pending {
 pub struct Snapshot {
     pub sessions: Vec<Session>,
     pub pending: Vec<Pending>,
+    /// Sessão que o usuário fixou na lista do mascote (None: foco automático).
+    pub focus: Option<String>,
 }
 
 pub enum Decision {
@@ -120,6 +122,8 @@ pub enum Decision {
 pub struct Store {
     pub sessions: HashMap<String, Session>,
     pub pending: Vec<(Pending, Option<oneshot::Sender<Decision>>)>,
+    /// Sessão fixada pelo usuário na lista do mascote.
+    pub focus: Option<String>,
 }
 
 fn s<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -278,6 +282,7 @@ impl Store {
         Snapshot {
             sessions,
             pending: self.pending.iter().map(|(p, _)| p.clone()).collect(),
+            focus: self.focus.clone().filter(|id| self.sessions.contains_key(id)),
         }
     }
 
@@ -552,10 +557,21 @@ impl Store {
         before != (sess.context_tokens, sess.compact_at, sess.compacting, sess.worktree.clone())
     }
 
+    /// Fixa (ou solta, com None) a sessão que a nuvem e o mascote acompanham.
+    pub fn set_focus(&mut self, id: Option<String>) -> bool {
+        let id = id.filter(|id| self.sessions.contains_key(id));
+        let changed = self.focus != id;
+        self.focus = id;
+        changed
+    }
+
     /// Esquece sessões sem atividade há mais de 3 horas.
     pub fn prune(&mut self) {
         let limit = now_ms().saturating_sub(3 * 60 * 60 * 1000);
         self.sessions.retain(|_, s| s.updated_at > limit);
+        if self.focus.as_ref().is_some_and(|id| !self.sessions.contains_key(id)) {
+            self.focus = None;
+        }
     }
 }
 
@@ -695,6 +711,18 @@ mod tests {
         st.apply(&at(json!({"hook_event_name": "PreToolUse", "tool_name": "Edit", "cwd": cwd, "tool_input": {"file_path": file}})));
         assert_eq!(st.snapshot().sessions[0].worktree.as_deref(), Some("48494"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn foco_fixado_some_com_a_sessao() {
+        let mut st = Store::default();
+        st.apply(&ev(json!({"hook_event_name": "UserPromptSubmit", "prompt": "x"})));
+        assert!(!st.set_focus(Some("nao-existe".into())));
+        assert!(st.set_focus(Some("s1".into())));
+        assert_eq!(st.snapshot().focus.as_deref(), Some("s1"));
+        st.apply(&ev(json!({"hook_event_name": "SessionEnd"})));
+        assert_eq!(st.snapshot().focus, None);
+        assert!(st.set_focus(None) || st.focus.is_none());
     }
 
     #[test]

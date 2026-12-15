@@ -1,6 +1,6 @@
 import "./pet.css";
 import { invoke } from "@tauri-apps/api/core";
-import { emitTo, listen } from "@tauri-apps/api/event";
+import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import { moodOf, subscribe, type Snapshot } from "./shared";
 
 // Tamanho da janela do mascote (igual ao tauri.conf.json / lib.rs).
@@ -257,11 +257,11 @@ petEl.addEventListener("pointerup", (e) => {
   if (!press) return;
   press = null;
   if (!dragging) {
-    // Foi só um clique: abre os detalhes.
+    // Foi só um clique: abre (ou fecha) a lista de sessões na nuvem.
     petEl.classList.remove("poke");
     void petEl.offsetWidth;
     petEl.classList.add("poke");
-    invoke("open_details");
+    emit("toggle-sessions");
     return;
   }
   dragging = false;

@@ -2,7 +2,7 @@ import "./bubble.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  CONTEXT_WARN, contextUsage, decide, esc, focusSession, formatTokens, sessionTitle, sessionTitleParts, subscribe,
+  CONTEXT_WARN, contextUsage, decide, duration, esc, focusSession, formatTokens, sessionTitle, sessionTitleParts, subscribe,
   type Activity, type NowPlaying, type Session, type Snapshot,
 } from "./shared";
 
@@ -36,11 +36,25 @@ let music: (NowPlaying & { until: number }) | null = null;
 
 const CLOSE = `<button class="close" data-close title="Dispensar">×</button>`;
 
+/** Lista de sessões aberta pelo clique no mascote; fecha sozinha sem uso. */
+let listUntil = 0;
+const LIST_MS = 20_000;
+
+const STATUS_LABEL: Record<Session["status"], string> = {
+  working: "trabalhando",
+  permission: "pedindo permissão",
+  waiting: "esperando você",
+  idle: "pronto",
+};
+
 /** Devolve a chave da mensagem (para o ×) e o HTML. */
 function content(): [string, string] {
   const p = snap.pending[0];
   if (p) {
     return [p.id, permissionHtml(p)];
+  }
+  if (Date.now() < listUntil) {
+    return ["list", listHtml()];
   }
   if (notice && Date.now() < notice.until) {
     return [`notice:${notice.text}`, `<div class="head"><b>Claudinho</b>${CLOSE}</div><div class="line">${esc(notice.text)}</div>`];
@@ -52,6 +66,30 @@ function content(): [string, string] {
   if (!s) return ["", ""];
   const key = `${s.id}:${s.status}:${s.question?.question ?? ""}:${s.current?.at ?? ""}:${s.recent[0]?.at ?? ""}:${s.finished_at ?? ""}:${s.compacting}`;
   return [key, sessionHtml(s)];
+}
+
+/** Lista compacta: uma linha por sessão; clicar fixa o foco nela. */
+function listHtml(): string {
+  const focus = focusSession(snap);
+  const rows = snap.sessions.map((s) => {
+    const pinned = s.id === snap.focus;
+    const time = s.status === "working" && s.turn_at ? ` · ${duration(Date.now() - s.turn_at)}` : "";
+    const cls = ["row", s.id === focus?.id ? "focused" : "", pinned ? "pinned" : ""].join(" ");
+    return `
+      <button class="${cls}" data-focus="${esc(s.id)}" title="${pinned ? "Fixada: clique para voltar ao automático" : "Acompanhar esta sessão"}">
+        <span class="dot ${s.status}"></span>
+        <span class="row-title">${title(s)}</span>
+        ${contextChip(s)}
+        <span class="row-status">${STATUS_LABEL[s.status]}${time}</span>
+        ${pinned ? `<span class="pin" title="Fixada">📌</span>` : ""}
+      </button>`;
+  });
+  const body = rows.length ? rows.join("") : `<div class="line">Nenhuma sessão do Claude Code aberta.</div>`;
+  const auto = snap.focus ? `<button class="link" data-focus="">Seguir automático</button>` : "";
+  return `
+    <div class="head"><b>Sessões</b> <span class="count">${snap.sessions.length}</span>${CLOSE}</div>
+    <div class="rows">${body}</div>
+    <div class="list-actions">${auto}<button class="link" data-details>Abrir detalhes</button></div>`;
 }
 
 function permissionHtml(p: Snapshot["pending"][number]): string {
@@ -226,9 +264,31 @@ function render() {
 
 // Clique nos botões decide; clique no resto da nuvem abre os detalhes.
 wrap.addEventListener("click", (e) => {
-  if ((e.target as HTMLElement).closest("[data-close]")) {
-    dismissed = currentKey;
+  const target = e.target as HTMLElement;
+  if (target.closest("[data-close]")) {
+    if (currentKey === "list") listUntil = 0;
+    else dismissed = currentKey;
     render();
+    return;
+  }
+  const row = target.closest("[data-focus]") as HTMLElement | null;
+  if (row) {
+    const id = row.dataset.focus || null;
+    // Clicar na sessão já fixada solta o foco.
+    invoke("set_focus", { id: id === snap.focus ? null : id });
+    listUntil = 0;
+    dismissed = "";
+    render();
+    return;
+  }
+  if (target.closest("[data-details]")) {
+    listUntil = 0;
+    render();
+    invoke("open_details");
+    return;
+  }
+  if (currentKey === "list") {
+    listUntil = Date.now() + LIST_MS; // mexendo na lista: mantém aberta
     return;
   }
   const btn = (e.target as HTMLElement).closest("button[data-decision]") as HTMLButtonElement | null;
@@ -239,6 +299,18 @@ wrap.addEventListener("click", (e) => {
   }
   if ((e.target as HTMLElement).closest("pre")) return; // deixa selecionar o comando
   invoke("open_details");
+});
+
+listen("toggle-sessions", () => {
+  listUntil = Date.now() < listUntil ? 0 : Date.now() + LIST_MS;
+  render();
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && Date.now() < listUntil) {
+    listUntil = 0;
+    render();
+  }
 });
 
 listen<string>("app-notice", (e) => {
