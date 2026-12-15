@@ -82,6 +82,11 @@ pub struct Session {
     pub compacting_since: u64,
     #[serde(skip)]
     pub compactions: u32,
+    /// Raiz da worktree onde as ferramentas estão mexendo, quando a sessão foi
+    /// aberta em outra pasta (ex.: aberta no repositório principal, editando
+    /// `transpofrete-cards/48494/...` por caminho absoluto).
+    #[serde(skip)]
+    work_root: Option<PathBuf>,
 }
 
 #[derive(Clone, Serialize)]
@@ -152,6 +157,8 @@ pub struct GitInfo {
     pub worktree: Option<String>,
     /// Branch atual (None em HEAD destacado).
     pub branch: Option<String>,
+    /// Pasta onde está o `.git` (raiz do checkout).
+    pub root: Option<PathBuf>,
 }
 
 /// Lê o `.git` sem chamar o `git` (é barato a cada evento). Sobe as pastas até
@@ -183,7 +190,7 @@ pub fn git_info(cwd: &str) -> GitInfo {
             .and_then(|h| std::fs::read_to_string(h).ok())
             .and_then(|h| h.trim().strip_prefix("ref: refs/heads/").map(str::to_string));
         let worktree = linked.then(|| d.file_name().map(|n| n.to_string_lossy().to_string())).flatten();
-        return GitInfo { worktree, branch };
+        return GitInfo { worktree, branch, root: Some(d.to_path_buf()) };
     }
     GitInfo::default()
 }
@@ -298,19 +305,63 @@ impl Store {
             question: None,
             compacting_since: 0,
             compactions: 0,
+            work_root: None,
         });
         session.updated_at = now_ms();
         // A pasta e a branch podem mudar no meio da sessão (cd, git checkout).
         if !cwd.is_empty() && cwd != session.cwd {
             session.project = project_name(&cwd);
             session.cwd = cwd.clone();
+            session.work_root = None;
         }
-        let git = git_info(&session.cwd);
-        session.worktree = git.worktree;
-        session.branch = git.branch;
+        session.refresh_git();
         session
     }
 
+    /// Se a ferramenta mexe numa worktree (caminho absoluto no `file_path` ou no
+    /// comando do Bash), ela passa a ser o título da sessão.
+    fn follow_worktree(&mut self, ev: &Value) {
+        let Some(root) = worktree_in(ev.get("tool_input").unwrap_or(&Value::Null)) else { return };
+        let Some(sess) = s(ev, "session_id").and_then(|id| self.sessions.get_mut(id)) else { return };
+        if sess.work_root.as_ref() != Some(&root) {
+            sess.work_root = Some(root);
+            sess.refresh_git();
+        }
+    }
+}
+
+impl Session {
+    /// Worktree e branch: da worktree onde as ferramentas mexem, se houver;
+    /// senão, do `cwd` da sessão.
+    fn refresh_git(&mut self) {
+        let from = self.work_root.as_ref().map(|r| r.to_string_lossy().to_string());
+        let git = git_info(from.as_deref().unwrap_or(&self.cwd));
+        self.worktree = git.worktree;
+        self.branch = git.branch;
+    }
+}
+
+/// Primeira worktree que aparece nos caminhos absolutos do `tool_input`.
+fn worktree_in(input: &Value) -> Option<PathBuf> {
+    static ABS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"(?:^|[\s'"=:])(/[^\s'"`;|&()<>]+)"#).unwrap()
+    });
+    let mut paths: Vec<String> = ["file_path", "notebook_path", "path"]
+        .iter()
+        .filter_map(|k| input.get(*k).and_then(Value::as_str))
+        .filter(|p| p.starts_with('/'))
+        .map(str::to_string)
+        .collect();
+    if let Some(cmd) = input.get("command").and_then(Value::as_str) {
+        paths.extend(ABS.captures_iter(cmd).map(|c| c[1].to_string()));
+    }
+    paths.iter().find_map(|p| {
+        let git = git_info(p);
+        git.worktree.and(git.root)
+    })
+}
+
+impl Store {
     /// Aplica um evento informativo de hook. Devolve `true` se o estado mudou.
     pub fn apply(&mut self, ev: &Value) -> bool {
         let event = s(ev, "hook_event_name").unwrap_or("");
@@ -356,6 +407,8 @@ impl Store {
                 sess.finished_at = None;
             }
             "PreToolUse" => {
+                self.session(ev);
+                self.follow_worktree(ev);
                 let tool = s(ev, "tool_name").unwrap_or("?").to_string();
                 let cwd = s(ev, "cwd").unwrap_or("").to_string();
                 let label = describe(&tool, ev.get("tool_input").unwrap_or(&Value::Null), &cwd);
@@ -599,6 +652,43 @@ mod tests {
         st.apply(&ev(json!({"hook_event_name": "PreCompact", "trigger": "manual"})));
         st.apply(&ev(json!({"hook_event_name": "SessionStart", "source": "compact"})));
         assert!(!st.snapshot().sessions[0].compacting);
+    }
+
+    #[test]
+    fn segue_a_worktree_usada_pelas_ferramentas() {
+        // Sessão aberta no repositório principal, mexendo numa worktree por caminho absoluto.
+        let root = std::env::temp_dir().join(format!("claudinho-follow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let main = root.join("transpofrete");
+        let gd = main.join(".git/worktrees/48494");
+        let wt = root.join("cards/48494");
+        std::fs::create_dir_all(&gd).unwrap();
+        std::fs::create_dir_all(wt.join("TranspoFreteLibs")).unwrap();
+        std::fs::write(main.join(".git/HEAD"), "ref: refs/heads/feature/16005\n").unwrap();
+        std::fs::write(gd.join("HEAD"), "ref: refs/heads/feature/48494\n").unwrap();
+        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", gd.display())).unwrap();
+        let cwd = main.to_str().unwrap();
+        let at = |mut v: Value| { v["session_id"] = json!("s1"); v };
+        let mut st = Store::default();
+        st.apply(&at(json!({"hook_event_name": "UserPromptSubmit", "prompt": "x", "cwd": cwd})));
+        let s0 = &st.snapshot().sessions[0];
+        assert_eq!((s0.worktree.as_deref(), s0.branch.as_deref()), (None, Some("feature/16005")));
+        // Bash com cd na worktree.
+        let cmd = format!("cd {} && mvn -q test", wt.join("TranspoFreteLibs").display());
+        st.apply(&at(json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": cwd, "tool_input": {"command": cmd}})));
+        let s1 = &st.snapshot().sessions[0];
+        assert_eq!(s1.worktree.as_deref(), Some("48494"));
+        assert_eq!(s1.branch.as_deref(), Some("feature/48494"));
+        // Um caminho fora de worktree não tira o título; os próximos eventos o mantêm.
+        st.apply(&at(json!({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": cwd, "tool_input": {"file_path": "/etc/hosts"}})));
+        st.apply(&at(json!({"hook_event_name": "Stop", "cwd": cwd})));
+        assert_eq!(st.snapshot().sessions[0].worktree.as_deref(), Some("48494"));
+        // Edit com file_path dentro da worktree também conta.
+        let mut st = Store::default();
+        let file = wt.join("TranspoFreteLibs/Pom.java");
+        st.apply(&at(json!({"hook_event_name": "PreToolUse", "tool_name": "Edit", "cwd": cwd, "tool_input": {"file_path": file}})));
+        assert_eq!(st.snapshot().sessions[0].worktree.as_deref(), Some("48494"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
