@@ -113,6 +113,18 @@ export function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+/** Sem eventos por tanto tempo, uma sessão "trabalhando" parece parada. */
+export const STALL_THINKING_MS = 5 * 60_000;
+/** Com uma ferramenta rodando (build, testes), espera mais antes de avisar. */
+export const STALL_TOOL_MS = 10 * 60_000;
+
+/** Há quanto tempo a sessão "trabalhando" está sem eventos, se passou do limite. */
+export function stalledFor(s: Session, now = Date.now()): number | null {
+  if (s.status !== "working" || s.compacting) return null;
+  const quiet = now - s.updated_at;
+  return quiet >= (s.current ? STALL_TOOL_MS : STALL_THINKING_MS) ? quiet : null;
+}
+
 /** "45s", "3 min", "1 h 12 min". */
 export function duration(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));

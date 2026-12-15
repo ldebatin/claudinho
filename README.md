@@ -45,6 +45,8 @@ Clique no mascote para ver a **lista de sessões** na nuvem: uma linha por sess�
 
 Quando duas abas pedem permissão ao mesmo tempo, a nuvem mostra **"1 de 2"** com setas para ver cada pedido; decidir um passa para o próximo.
 
+Se uma sessão "trabalhando" fica quieta demais (**5 minutos** sem nenhum evento enquanto pensa, ou **10 minutos** com uma ferramenta rodando), a nuvem avisa que ela pode estar parada, e a lista de sessões marca "parada há X min?". Um build longo pode ser normal; um comando esperando algo que nunca chega, não.
+
 Quando um turno de **3 minutos ou mais** termina, o Claudinho manda uma **notificação do sistema** com o título da sessão, a duração e o começo da resposta final, para você saber que pode voltar ao terminal. Para testar sem esperar: `curl -X POST -H "x-claudinho-token: $(cat ~/.claudinho/token)" 127.0.0.1:47823/demo/turno-longo`.
 
 Clique na nuvem (ou em **Abrir detalhes**, na lista) para abrir a **janela de detalhes**, com todas as sessões, prompts, histórico de ações e respostas finais.
