@@ -7,6 +7,8 @@ export type Session = {
   id: string;
   project: string;
   cwd: string;
+  /** Raiz do checkout: repositório principal ou worktree. */
+  worktree: string | null;
   branch: string | null;
   status: Status;
   prompt: string | null;
@@ -68,9 +70,18 @@ export const STATUS_TEXT: Record<Status, string> = {
   waiting: "esperando você",
 };
 
-/** Título da sessão: a branch do Git ou, sem branch, o nome da pasta. */
-export function sessionTitle(s: Pick<Session, "branch" | "project">): string {
-  return s.branch || s.project;
+/**
+ * Título da sessão, uma coisa ou outra: o nome da worktree (se o Claude está
+ * numa worktree), senão a branch, senão o nome da pasta.
+ */
+export function sessionTitleParts(s: Pick<Session, "worktree" | "branch" | "project">): { kind: "worktree" | "branch" | "folder"; text: string } {
+  if (s.worktree) return { kind: "worktree", text: s.worktree };
+  if (s.branch) return { kind: "branch", text: s.branch };
+  return { kind: "folder", text: s.project };
+}
+
+export function sessionTitle(s: Pick<Session, "worktree" | "branch" | "project">): string {
+  return sessionTitleParts(s).text;
 }
 
 /** A partir de que fração do limite a nuvem avisa que a compactação está perto. */
