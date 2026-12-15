@@ -344,12 +344,13 @@ impl Session {
 /// Primeira worktree que aparece nos caminhos absolutos do `tool_input`.
 fn worktree_in(input: &Value) -> Option<PathBuf> {
     static ABS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"(?:^|[\s'"=:])(/[^\s'"`;|&()<>]+)"#).unwrap()
+        // Unix (/...) e Windows (C:\... ou C:/...).
+        regex::Regex::new(r#"(?:^|[\s'"=])(/[^\s'"`;|&()<>]+|[A-Za-z]:[\\/][^\s'"`;|&()<>]*)"#).unwrap()
     });
     let mut paths: Vec<String> = ["file_path", "notebook_path", "path"]
         .iter()
         .filter_map(|k| input.get(*k).and_then(Value::as_str))
-        .filter(|p| p.starts_with('/'))
+        .filter(|p| Path::new(p).is_absolute() || p.starts_with('/'))
         .map(str::to_string)
         .collect();
     if let Some(cmd) = input.get("command").and_then(Value::as_str) {
