@@ -6,7 +6,7 @@ use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
 
 /// Turnos a partir desta duração geram notificação.
-pub const LONG_TURN_MS: u64 = 3 * 60 * 1000;
+pub const LONG_TURN_MS: u64 = 10 * 60 * 1000;
 const KEY: &str = "notify_long_turns";
 
 pub fn is_enabled() -> bool {

@@ -382,6 +382,9 @@ async function truckScene() {
     // 2. ...lá vem o caminhão.
     await invoke("truck_show", { x: b.x, y: pos.y, w: b.w, h: PET_H });
     await emitTo("truck", "truck-run", { dir, width: b.w, impactX, speed: TRUCK_SPEED });
+    // Se a janela do caminhão travar, a faixa não pode ficar na tela para sempre.
+    const runMs = ((b.w + 400) / TRUCK_SPEED) * 1000;
+    setTimeout(() => invoke("truck_hide"), runMs + 3000);
     await sleep(Math.max(0, impactMs - 380));
     physical = "alert"; // percebe tarde demais
     applyMood();

@@ -326,7 +326,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let long_turns = CheckMenuItem::with_id(
         app,
         "notify-long-turns",
-        "Notificar turnos longos (3 min ou mais)",
+        "Notificar turnos longos (10 min ou mais)",
         true,
         notify::is_enabled(),
         None::<&str>,
