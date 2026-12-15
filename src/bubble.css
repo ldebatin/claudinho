@@ -198,3 +198,7 @@ button.close:hover { color: #1d1d1f; transform: none; }
 }
 .queue .nav:hover:not(:disabled) { background: #fde68a; }
 .queue .nav:disabled { opacity: .3; cursor: default; }
+
+/* ---------- sessão parada ---------- */
+.stall { font-size: 11px; color: #92400e; background: #fffbeb; border-radius: 6px; padding: 3px 6px; margin-top: 3px; }
+.row .stalled { color: #b45309; font-weight: 600; }

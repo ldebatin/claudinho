@@ -2,7 +2,7 @@ import "./bubble.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  CONTEXT_WARN, contextUsage, decide, duration, esc, focusSession, formatTokens, sessionTitle, sessionTitleParts, subscribe,
+  CONTEXT_WARN, contextUsage, decide, duration, esc, stalledFor, focusSession, formatTokens, sessionTitle, sessionTitleParts, subscribe,
   type Activity, type NowPlaying, type Session, type Snapshot,
 } from "./shared";
 
@@ -67,7 +67,7 @@ function content(): [string, string] {
   }
   const s = focusSession(snap);
   if (!s) return ["", ""];
-  const key = `${s.id}:${s.status}:${s.question?.question ?? ""}:${s.current?.at ?? ""}:${s.recent[0]?.at ?? ""}:${s.finished_at ?? ""}:${s.compacting}`;
+  const key = `${s.id}:${s.status}:${s.question?.question ?? ""}:${s.current?.at ?? ""}:${s.recent[0]?.at ?? ""}:${s.finished_at ?? ""}:${s.compacting}:${stalledFor(s) != null}`;
   return [key, sessionHtml(s)];
 }
 
@@ -76,7 +76,10 @@ function listHtml(): string {
   const focus = focusSession(snap);
   const rows = snap.sessions.map((s) => {
     const pinned = s.id === snap.focus;
-    const time = s.status === "working" && s.turn_at ? ` · ${duration(Date.now() - s.turn_at)}` : "";
+    const quiet = stalledFor(s);
+    const time = quiet != null
+      ? ` · <span class="stalled">parada há ${duration(quiet)}?</span>`
+      : s.status === "working" && s.turn_at ? ` · ${duration(Date.now() - s.turn_at)}` : "";
     const cls = ["row", s.id === focus?.id ? "focused" : "", pinned ? "pinned" : ""].join(" ");
     return `
       <button class="${cls}" data-focus="${esc(s.id)}" title="${pinned ? "Fixada: clique para voltar ao automático" : "Acompanhar esta sessão"}">
@@ -139,6 +142,16 @@ function contextChip(s: Session): string {
   return `<span class="ctx ${level}" title="${esc(title)}">${formatTokens(u.tokens)} · ${pct}%</span>`;
 }
 
+/** Aviso discreto quando a sessão "trabalhando" está quieta demais. */
+function stallWarning(s: Session): string {
+  const quiet = stalledFor(s);
+  if (quiet == null) return "";
+  const text = s.current
+    ? `${esc(s.current.tool)} rodando há ${duration(Date.now() - s.current.at)} sem novidades. Pode ser um comando travado ou só demorado.`
+    : `Sem nenhum sinal do Claude há ${duration(quiet)}. Vale olhar o terminal.`;
+  return `<div class="line stall" title="Nenhum evento do Claude Code nesta sessão desde ${new Date(s.updated_at).toLocaleTimeString("pt-BR")}">⏳ ${text}</div>`;
+}
+
 /** Aviso abaixo do histórico quando a compactação está perto. */
 function contextWarning(s: Session): string {
   const u = contextUsage(s);
@@ -197,7 +210,7 @@ function sessionHtml(s: Session): string {
     const others = snap.sessions.filter((o) => o.status === "working").length - 1;
     return `
       <div class="head">${title(s)}${contextChip(s)}${others > 0 ? ` <span class="count">+${others}</span>` : ""}${CLOSE}</div>
-      <div class="history">${historyHtml(s)}</div>${contextWarning(s)}`;
+      <div class="history">${historyHtml(s)}</div>${stallWarning(s)}${contextWarning(s)}`;
   }
   if (s.status === "waiting" && s.question) {
     return questionHtml(s, s.question);
