@@ -157,3 +157,7 @@ button.close:hover { color: #1d1d1f; transform: none; }
 .options small { display: block; font-size: 10.5px; color: #6b6b73; }
 .hint { font-size: 10.5px; color: #8e8e96; font-style: italic; }
 .options b { font-weight: 600; font-size: 12px; }
+
+/* ---------- título: worktree · branch · pasta ---------- */
+.title-parts .t-sep { color: #b0b0b8; font-weight: 400; }
+.title-parts .t-folder { font-weight: 500; color: #55555d; }

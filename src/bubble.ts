@@ -2,7 +2,7 @@ import "./bubble.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  CONTEXT_WARN, contextUsage, decide, esc, focusSession, formatTokens, sessionTitle, subscribe,
+  CONTEXT_WARN, contextUsage, decide, esc, focusSession, formatTokens, sessionTitleParts, subscribe,
   type Activity, type NowPlaying, type Session, type Snapshot,
 } from "./shared";
 
@@ -60,7 +60,7 @@ function permissionHtml(p: Snapshot["pending"][number]): string {
     const lines = p.detail.split("\n");
     const code = lines.slice(0, 6).join("\n") + (lines.length > 6 ? "\n…" : "");
     return `
-      <div class="head">${title(sess ?? { branch: null, project: p.project, cwd: "" })} · ${esc(p.tool)} ${more}</div>
+      <div class="head">${title(sess ?? { worktree: null, branch: null, project: p.project, cwd: "" })} · ${esc(p.tool)} ${more}</div>
       <div class="title">Posso ${esc(lowerFirst(p.title))}?</div>
       <pre>${esc(code)}</pre>
       <div class="actions">
@@ -72,9 +72,15 @@ function permissionHtml(p: Snapshot["pending"][number]): string {
 }
 
 /** Título da nuvem: branch (com o ícone) ou pasta; a pasta completa fica na dica. */
-function title(s: Pick<Session, "branch" | "project" | "cwd">): string {
-  const icon = s.branch ? `<span class="branch-icon">⎇</span>` : "";
-  return `<b title="${esc(s.cwd || s.project)}">${icon}${esc(sessionTitle(s))}</b>`;
+/** Título da nuvem: worktree · ⎇ branch · pasta; o caminho completo fica na dica. */
+function title(s: Pick<Session, "worktree" | "branch" | "project" | "cwd">): string {
+  const html = sessionTitleParts(s)
+    .map((p) => {
+      if (p.kind === "branch") return `<span class="t-branch"><span class="branch-icon">⎇</span>${esc(p.text)}</span>`;
+      return `<span class="t-${p.kind}">${esc(p.text)}</span>`;
+    })
+    .join(`<span class="t-sep"> · </span>`);
+  return `<b class="title-parts" title="${esc(s.cwd || s.project)}">${html}</b>`;
 }
 
 /** Indicador de contexto no título: "152k" ou "152k · 74%", colorido perto do limite. */

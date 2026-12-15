@@ -53,6 +53,9 @@ pub struct Session {
     pub id: String,
     pub project: String,
     pub cwd: String,
+    /// Raiz do checkout do Git (repositório principal ou worktree), para
+    /// diferenciar abas na mesma branch em worktrees diferentes.
+    pub worktree: Option<String>,
     /// Branch do Git onde o Claude está (None fora de repositório ou em HEAD destacado).
     pub branch: Option<String>,
     /// "working" | "permission" | "idle" | "waiting"
@@ -141,30 +144,43 @@ fn short_path(path: &str, cwd: &str) -> String {
     rel.to_string()
 }
 
-/// Branch atual lendo o `.git/HEAD` (sem chamar o `git`, é barato a cada evento).
-/// Sobe as pastas até achar o `.git`; entende worktrees e submódulos (`.git` arquivo).
-pub fn git_branch(cwd: &str) -> Option<String> {
+/// Onde o Claude está no Git.
+#[derive(Debug, Default, PartialEq)]
+pub struct GitInfo {
+    /// Pasta raiz do checkout: o repositório principal ou a worktree (ex.: `18981`).
+    pub worktree: Option<String>,
+    /// Branch atual (None em HEAD destacado).
+    pub branch: Option<String>,
+}
+
+/// Lê o `.git` sem chamar o `git` (é barato a cada evento). Sobe as pastas até
+/// achar o `.git`: a pasta onde ele está é a raiz do checkout, que numa worktree
+/// é a própria worktree. Entende worktrees e submódulos (`.git` como arquivo).
+pub fn git_info(cwd: &str) -> GitInfo {
     if cwd.is_empty() {
-        return None;
+        return GitInfo::default();
     }
     let mut dir = Some(Path::new(cwd));
     while let Some(d) = dir {
         let dotgit = d.join(".git");
         let head = if dotgit.is_dir() {
-            dotgit.join("HEAD")
+            Some(dotgit.join("HEAD"))
         } else if dotgit.is_file() {
-            let txt = std::fs::read_to_string(&dotgit).ok()?;
-            let gd = txt.trim().strip_prefix("gitdir:")?.trim();
-            let gd = PathBuf::from(gd);
-            if gd.is_absolute() { gd } else { d.join(gd) }.join("HEAD")
+            std::fs::read_to_string(&dotgit).ok().and_then(|txt| {
+                let gd = PathBuf::from(txt.trim().strip_prefix("gitdir:")?.trim());
+                Some(if gd.is_absolute() { gd } else { d.join(gd) }.join("HEAD"))
+            })
         } else {
             dir = d.parent();
             continue;
         };
-        let head = std::fs::read_to_string(head).ok()?;
-        return head.trim().strip_prefix("ref: refs/heads/").map(str::to_string);
+        let branch = head
+            .and_then(|h| std::fs::read_to_string(h).ok())
+            .and_then(|h| h.trim().strip_prefix("ref: refs/heads/").map(str::to_string));
+        let worktree = d.file_name().map(|n| n.to_string_lossy().to_string());
+        return GitInfo { worktree, branch };
     }
-    None
+    GitInfo::default()
 }
 
 fn project_name(cwd: &str) -> String {
@@ -260,6 +276,7 @@ impl Store {
             id,
             project: project_name(&cwd),
             cwd: cwd.clone(),
+            worktree: None,
             branch: None,
             status: "idle".into(),
             prompt: None,
@@ -283,7 +300,9 @@ impl Store {
             session.project = project_name(&cwd);
             session.cwd = cwd.clone();
         }
-        session.branch = git_branch(&session.cwd);
+        let git = git_info(&session.cwd);
+        session.worktree = git.worktree;
+        session.branch = git.branch;
         session
     }
 
@@ -520,7 +539,9 @@ mod tests {
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::create_dir_all(root.join("repo/.git")).unwrap();
         std::fs::write(root.join("repo/.git/HEAD"), "ref: refs/heads/feature/card-123\n").unwrap();
-        assert_eq!(git_branch(sub.to_str().unwrap()).as_deref(), Some("feature/card-123"));
+        let info = git_info(sub.to_str().unwrap());
+        assert_eq!(info.branch.as_deref(), Some("feature/card-123"));
+        assert_eq!(info.worktree.as_deref(), Some("repo"));
 
         // worktree: .git é um arquivo apontando para o gitdir
         let wt = root.join("wt");
@@ -529,11 +550,20 @@ mod tests {
         std::fs::create_dir_all(&gd).unwrap();
         std::fs::write(gd.join("HEAD"), "ref: refs/heads/hotfix\n").unwrap();
         std::fs::write(wt.join(".git"), format!("gitdir: {}\n", gd.display())).unwrap();
-        assert_eq!(git_branch(wt.to_str().unwrap()).as_deref(), Some("hotfix"));
+        // Subpasta da worktree (ex.: TranspoFreteLibs) resolve para a worktree.
+        std::fs::create_dir_all(wt.join("modulo")).unwrap();
+        let info = git_info(wt.join("modulo").to_str().unwrap());
+        assert_eq!(info.worktree.as_deref(), Some("wt"));
+        assert_eq!(info.branch.as_deref(), Some("hotfix"));
+        let info = git_info(wt.to_str().unwrap());
+        assert_eq!(info.branch.as_deref(), Some("hotfix"));
+        assert_eq!(info.worktree.as_deref(), Some("wt"));
 
         // HEAD destacado: sem branch
         std::fs::write(root.join("repo/.git/HEAD"), "4f2a9c0d\n").unwrap();
-        assert_eq!(git_branch(sub.to_str().unwrap()), None);
+        let info = git_info(sub.to_str().unwrap());
+        assert_eq!(info.branch, None);
+        assert_eq!(info.worktree.as_deref(), Some("repo"), "sem branch, a worktree continua");
         let _ = std::fs::remove_dir_all(&root);
     }
 

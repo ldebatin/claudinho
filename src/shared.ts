@@ -7,6 +7,8 @@ export type Session = {
   id: string;
   project: string;
   cwd: string;
+  /** Raiz do checkout: repositório principal ou worktree. */
+  worktree: string | null;
   branch: string | null;
   status: Status;
   prompt: string | null;
@@ -68,9 +70,27 @@ export const STATUS_TEXT: Record<Status, string> = {
   waiting: "esperando você",
 };
 
-/** Título da sessão: a branch do Git ou, sem branch, o nome da pasta. */
-export function sessionTitle(s: Pick<Session, "branch" | "project">): string {
-  return s.branch || s.project;
+/** Partes do título da sessão. */
+export type TitlePart = { kind: "worktree" | "branch" | "folder"; text: string };
+
+/**
+ * Título da sessão: worktree · branch · pasta, sem repetir partes iguais (ex.:
+ * a pasta atual é a própria raiz da worktree). Duas abas na mesma branch, em
+ * worktrees diferentes, ficam distinguíveis.
+ */
+export function sessionTitleParts(s: Pick<Session, "worktree" | "branch" | "project">): TitlePart[] {
+  const parts: TitlePart[] = [];
+  const add = (kind: TitlePart["kind"], text: string | null) => {
+    if (text && !parts.some((p) => p.text === text)) parts.push({ kind, text });
+  };
+  add("worktree", s.worktree);
+  add("branch", s.branch);
+  add("folder", s.project);
+  return parts;
+}
+
+export function sessionTitle(s: Pick<Session, "worktree" | "branch" | "project">): string {
+  return sessionTitleParts(s).map((p) => p.text).join(" · ");
 }
 
 /** A partir de que fração do limite a nuvem avisa que a compactação está perto. */
