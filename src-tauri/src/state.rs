@@ -124,6 +124,17 @@ pub struct Store {
     pub pending: Vec<(Pending, Option<oneshot::Sender<Decision>>)>,
     /// Sessão fixada pelo usuário na lista do mascote.
     pub focus: Option<String>,
+    /// Turnos que acabaram de terminar (para a notificação de turno longo).
+    pub finished: Vec<Finished>,
+}
+
+/// Um turno que terminou.
+#[derive(Clone, Debug)]
+pub struct Finished {
+    /// Título da sessão: worktree, senão branch, senão pasta.
+    pub title: String,
+    pub duration_ms: u64,
+    pub message: Option<String>,
 }
 
 fn s<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -336,6 +347,11 @@ impl Store {
 }
 
 impl Session {
+    /// Título da sessão: worktree, senão branch, senão pasta (igual à nuvem).
+    pub fn title(&self) -> String {
+        self.worktree.clone().or_else(|| self.branch.clone()).unwrap_or_else(|| self.project.clone())
+    }
+
     /// Worktree e branch: da worktree onde as ferramentas mexem, se houver;
     /// senão, do `cwd` da sessão.
     fn refresh_git(&mut self) {
@@ -459,8 +475,16 @@ impl Store {
                 let sess = self.session(ev);
                 sess.status = "idle".into();
                 sess.current = None;
-                sess.last_message = msg;
+                sess.last_message = msg.clone();
                 sess.finished_at = Some(now_ms());
+                if let Some(start) = sess.turn_at {
+                    let title = sess.title();
+                    self.finished.push(Finished {
+                        title,
+                        duration_ms: now_ms().saturating_sub(start),
+                        message: msg.map(|m| truncate(&m, 160)),
+                    });
+                }
             }
             _ => return false,
         }
@@ -555,6 +579,11 @@ impl Store {
             sess.compactions = usage.compactions;
         }
         before != (sess.context_tokens, sess.compact_at, sess.compacting, sess.worktree.clone())
+    }
+
+    /// Turnos terminados desde a última chamada.
+    pub fn take_finished(&mut self) -> Vec<Finished> {
+        std::mem::take(&mut self.finished)
     }
 
     /// Fixa (ou solta, com None) a sessão que a nuvem e o mascote acompanham.
@@ -723,6 +752,20 @@ mod tests {
         st.apply(&ev(json!({"hook_event_name": "SessionEnd"})));
         assert_eq!(st.snapshot().focus, None);
         assert!(st.set_focus(None) || st.focus.is_none());
+    }
+
+    #[test]
+    fn turno_terminado_entra_na_fila_de_notificacao() {
+        let mut st = Store::default();
+        st.apply(&ev(json!({"hook_event_name": "UserPromptSubmit", "prompt": "x"})));
+        st.sessions.get_mut("s1").unwrap().turn_at = Some(now_ms() - 4 * 60_000);
+        st.apply(&ev(json!({"hook_event_name": "Stop", "last_assistant_message": "Pronto: testes passando."})));
+        let f = st.take_finished();
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].title, "proj");
+        assert!(f[0].duration_ms >= 4 * 60_000);
+        assert_eq!(f[0].message.as_deref(), Some("Pronto: testes passando."));
+        assert!(st.take_finished().is_empty());
     }
 
     #[test]

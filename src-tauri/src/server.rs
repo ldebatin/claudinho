@@ -77,8 +77,12 @@ async fn hook(State(ctx): State<Ctx>, headers: HeaderMap, body: Bytes) -> Respon
         if let (Some(u), Some(id)) = (usage, ev.get("session_id").and_then(Value::as_str)) {
             changed |= st.set_context(id, u);
         }
-        changed
+        (changed, st.take_finished())
     };
+    let (changed, finished) = changed;
+    for f in &finished {
+        crate::notify::turn_finished(&ctx.app, f);
+    }
     if changed {
         broadcast(&ctx.app);
     }
