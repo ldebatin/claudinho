@@ -1,6 +1,7 @@
 mod config;
 mod context;
 mod hooks;
+mod notify;
 mod server;
 mod spotify;
 mod state;
@@ -275,6 +276,14 @@ pub fn demo(app: &AppHandle, name: &str) {
     if name == "truck" {
         let _ = app.emit_to("pet", "demo-truck", ());
     }
+    if name == "turno-longo" {
+        let f = state::Finished {
+            title: "48494".into(),
+            duration_ms: 7 * 60_000,
+            message: Some("Pronto: os testes do módulo de frete passam e o PR está aberto.".into()),
+        };
+        notify::turn_finished(app, &f);
+    }
 }
 
 // ---------------- bandeja ----------------
@@ -314,6 +323,14 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         spotify::is_enabled(),
         None::<&str>,
     )?;
+    let long_turns = CheckMenuItem::with_id(
+        app,
+        "notify-long-turns",
+        "Notificar turnos longos (3 min ou mais)",
+        true,
+        notify::is_enabled(),
+        None::<&str>,
+    )?;
     let version = MenuItem::with_id(
         app,
         "version",
@@ -336,7 +353,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(
         app,
         &[
-            &status, &s1, &details, &visibility, &recall, &demo_truck, &spotify, &s2, &toggle, &s3, &version,
+            &status, &s1, &details, &visibility, &recall, &demo_truck, &spotify, &long_turns, &s2, &toggle, &s3, &version,
             &update, &s4, &quit,
         ],
     )
@@ -360,6 +377,10 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
         "update-install" => updates::install(app),
         "spotify" => {
             spotify::set_enabled(!spotify::is_enabled());
+            refresh_tray(app);
+        }
+        "notify-long-turns" => {
+            notify::set_enabled(!notify::is_enabled());
             refresh_tray(app);
         }
         "toggle-pet" => {
@@ -420,6 +441,7 @@ pub fn run() {
         .manage(Mutex::new(Pet::default()))
         .manage(Mutex::new(updates::Updates::default()))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             get_state,
             decide,
