@@ -96,6 +96,10 @@ const truck = document.getElementById("truck")!;
 const bam = document.getElementById("bam")!;
 
 let frame = 0;
+let timer = 0;
+let watchdog = 0;
+/** Fora da faixa: o caminhão nunca fica parado à vista. */
+const OFF = "translateX(-100000px)";
 
 function boom(x: number) {
   bam.style.left = `${x - 48}px`;
@@ -104,18 +108,34 @@ function boom(x: number) {
   bam.classList.add("pop");
 }
 
-function run({ dir, width, impactX, speed }: TruckRun) {
+function stop() {
   cancelAnimationFrame(frame);
+  clearTimeout(timer);
+  clearTimeout(watchdog);
+}
+
+function finish() {
+  stop();
+  truck.style.transform = OFF;
+  invoke("truck_hide");
+}
+
+function run({ dir, width, impactX, speed }: TruckRun) {
+  stop();
   bam.classList.remove("pop");
   truck.classList.toggle("left", dir === -1);
   // `front` é a ponta do para-choque; o caminhão nasce fora da tela.
   const start = dir === 1 ? 0 : width;
   const end = dir === 1 ? width + TRUCK_W + 40 : -TRUCK_W - 40;
+  const totalMs = (Math.abs(end - start) / speed) * 1000;
   const t0 = performance.now();
   let hit = false;
 
-  const step = (now: number) => {
-    const front = start + dir * speed * ((now - t0) / 1000);
+  // A posição sai do relógio, não da contagem de quadros. Assim, se a janela
+  // ficar sem requestAnimationFrame (o macOS às vezes pausa a de uma janela que
+  // acabou de aparecer), o setTimeout continua movendo o caminhão até o fim.
+  const tick = () => {
+    const front = start + dir * speed * ((performance.now() - t0) / 1000);
     // O SVG tem 28px de linhas de velocidade antes da traseira.
     truck.style.transform = `translateX(${dir === 1 ? front - TRUCK_W - 28 : front}px)`;
     if (!hit && (dir === 1 ? front >= impactX : front <= impactX)) {
@@ -123,12 +143,22 @@ function run({ dir, width, impactX, speed }: TruckRun) {
       boom(impactX);
     }
     if (dir === 1 ? front >= end : front <= end) {
-      invoke("truck_hide");
-      return;
+      finish();
+      return false;
     }
-    frame = requestAnimationFrame(step);
+    return true;
   };
-  frame = requestAnimationFrame(step);
+  const onFrame = () => {
+    if (tick()) frame = requestAnimationFrame(onFrame);
+  };
+  const onTimer = () => {
+    if (tick()) timer = window.setTimeout(onTimer, 40);
+  };
+  tick();
+  frame = requestAnimationFrame(onFrame);
+  timer = window.setTimeout(onTimer, 40);
+  // Última garantia: some com a faixa mesmo que nada acima rode.
+  watchdog = window.setTimeout(finish, totalMs + 1500);
 }
 
 listen<TruckRun>("truck-run", (e) => run(e.payload));

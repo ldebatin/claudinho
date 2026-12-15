@@ -11,6 +11,7 @@ html, body { background: transparent; overflow: hidden; pointer-events: none; }
   position: absolute;
   left: 0;
   top: 14px;
+  transform: translateX(-100000px);
   will-change: transform;
 }
 #truck-svg { display: block; overflow: visible; }
