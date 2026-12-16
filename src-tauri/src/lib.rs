@@ -1,5 +1,6 @@
 mod config;
 mod context;
+mod daily;
 mod hooks;
 mod notify;
 mod server;
@@ -13,7 +14,7 @@ use state::{Decision, Store};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WindowEvent,
 };
@@ -345,6 +346,15 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         }
         None => MenuItem::with_id(app, "update-check", "Procurar atualizações", true, None::<&str>)?,
     };
+    let day = daily::current();
+    let summary = Submenu::with_id(app, "summary", day.headline(), true)?;
+    for (i, line) in day.lines().into_iter().enumerate() {
+        if line.is_empty() {
+            summary.append(&PredefinedMenuItem::separator(app)?)?;
+        } else {
+            summary.append(&MenuItem::with_id(app, format!("summary-{i}"), line, false, None::<&str>)?)?;
+        }
+    }
     let s4 = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Sair do Claudinho", true, None::<&str>)?;
     let s1 = PredefinedMenuItem::separator(app)?;
@@ -353,7 +363,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(
         app,
         &[
-            &status, &s1, &details, &visibility, &recall, &demo_truck, &spotify, &long_turns, &s2, &toggle, &s3, &version,
+            &status, &s1, &summary, &details, &visibility, &recall, &demo_truck, &spotify, &long_turns, &s2, &toggle, &s3, &version,
             &update, &s4, &quit,
         ],
     )
@@ -483,10 +493,17 @@ pub fn run() {
 
             let h = handle.clone();
             tauri::async_runtime::spawn(async move {
+                let mut shown = daily::current().date;
                 loop {
                     tokio::time::sleep(Duration::from_secs(300)).await;
                     h.state::<Arc<Mutex<Store>>>().lock().unwrap().prune();
                     broadcast(&h);
+                    // Virou o dia: o resumo do menu volta a zero.
+                    let today = daily::current().date;
+                    if today != shown {
+                        shown = today;
+                        refresh_tray(&h);
+                    }
                 }
             });
 
