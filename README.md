@@ -49,6 +49,8 @@ Se uma sessão "trabalhando" fica quieta demais (**5 minutos** sem nenhum evento
 
 Quando um turno de **10 minutos ou mais** termina, o Claudinho manda uma **notificação do sistema** com o título da sessão, a duração e o começo da resposta final, para você saber que pode voltar ao terminal. Para testar sem esperar: `curl -X POST -H "x-claudinho-token: $(cat ~/.claudinho/token)" 127.0.0.1:47823/demo/turno-longo`.
 
+No menu da barra, **Resumo de hoje** mostra quantos turnos o Claude fez no dia, o tempo total trabalhando, o maior turno, quantas permissões foram pedidas e o tempo de cada sessão (pelo título: worktree, branch ou pasta).
+
 Clique na nuvem (ou em **Abrir detalhes**, na lista) para abrir a **janela de detalhes**, com todas as sessões, prompts, histórico de ações e respostas finais.
 
 ### Spotify
@@ -122,6 +124,7 @@ As sessões do Claude Code abertas **depois** da instalação já aparecem no ma
 | Item | O que faz |
 |---|---|
 | Hooks instalados ✓ / Hooks não instalados | mostra o estado dos hooks |
+| Resumo de hoje | turnos do dia, tempo com o Claude trabalhando, pedidos de permissão e o tempo de cada sessão; zera à meia-noite |
 | Abrir detalhes | abre a janela de detalhes |
 | Esconder / Mostrar o mascote | esconde o mascote sem fechar o app |
 | Chamar o mascote de volta | traz o mascote para o canto da tela (útil se ele foi arremessado para outro monitor) |
@@ -138,6 +141,7 @@ As sessões do Claude Code abertas **depois** da instalação já aparecem no ma
 |---|---|
 | `~/.claudinho/token` | token que autentica os hooks (criado na primeira execução) |
 | `~/.claudinho/config.json` | preferências, ex.: `{"spotify": false}` |
+| `~/.claudinho/resumo.json` | números do resumo de hoje (sobrevivem a reinícios do app) |
 | `~/.claude/settings.json.claudinho-bak` | backup feito antes de instalar os hooks |
 
 ### Demonstrações

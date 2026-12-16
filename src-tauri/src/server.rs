@@ -81,7 +81,11 @@ async fn hook(State(ctx): State<Ctx>, headers: HeaderMap, body: Bytes) -> Respon
     };
     let (changed, finished) = changed;
     for f in &finished {
+        crate::daily::record_turn(&f.title, f.duration_ms);
         crate::notify::turn_finished(&ctx.app, f);
+    }
+    if !finished.is_empty() {
+        crate::refresh_tray(&ctx.app);
     }
     if changed {
         broadcast(&ctx.app);
@@ -158,6 +162,8 @@ async fn permission(ctx: Ctx, ev: Value) -> Response {
     }
     let (tx, rx) = oneshot::channel();
     let id = store(&ctx.app).lock().unwrap().add_pending(&ev, tx);
+    crate::daily::record_permission();
+    crate::refresh_tray(&ctx.app);
     let guard = PendingGuard { app: ctx.app.clone(), id: id.clone() };
     broadcast(&ctx.app);
     attention(&ctx.app);
