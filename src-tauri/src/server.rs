@@ -169,7 +169,7 @@ async fn permission(ctx: Ctx, ev: Value) -> Response {
     attention(&ctx.app);
 
     let decision = tokio::time::timeout(PERMISSION_TIMEOUT, rx).await;
-    let suggestions = ev.get("permission_suggestions").cloned().unwrap_or(Value::Null);
+    let always = crate::state::always_rule(&ev).map(|(u, _)| u).unwrap_or(Value::Null);
     drop(guard);
 
     let decision = match decision {
@@ -178,7 +178,7 @@ async fn permission(ctx: Ctx, ev: Value) -> Response {
     };
     let body = match decision {
         Decision::Allow => json!({ "behavior": "allow" }),
-        Decision::AllowAlways => json!({ "behavior": "allow", "updatedPermissions": suggestions }),
+        Decision::AllowAlways => json!({ "behavior": "allow", "updatedPermissions": always }),
         Decision::Deny => json!({
             "behavior": "deny",
             "message": "O usuário negou este pedido pelo Claudinho."

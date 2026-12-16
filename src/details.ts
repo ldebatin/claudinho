@@ -24,10 +24,11 @@ function pendingCard(p: Pending): string {
       </div>
       <div class="perm-title">Claude quer: <b>${esc(p.title)}</b></div>
       <pre class="code">${esc(p.detail)}</pre>
+      ${p.always_label ? `<div class="always-hint">"Sempre permitir" libera <code>${esc(p.always_label)}</code>${p.always_label.endsWith("nesta sessão") ? "" : " neste projeto (.claude/settings.local.json)"}</div>` : ""}
       <div class="actions">
         <button class="ghost" data-id="${p.id}" data-decision="terminal">Responder no terminal</button>
         <button class="deny" data-id="${p.id}" data-decision="deny">Negar</button>
-        ${p.can_always ? `<button class="always" data-id="${p.id}" data-decision="always">Sempre permitir</button>` : ""}
+        ${p.can_always ? `<button class="always" data-id="${p.id}" data-decision="always" title="${esc(p.always_label ?? "")}">Sempre permitir</button>` : ""}
         <button class="approve" data-id="${p.id}" data-decision="allow">Aprovar</button>
       </div>
     </section>`;
