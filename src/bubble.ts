@@ -112,15 +112,29 @@ function permissionHtml(p: Snapshot["pending"][number]): string {
       <div class="head">${title(sess ?? { worktree: null, branch: null, project: p.project, cwd: "" })} · ${esc(p.tool)} ${more}</div>
       <div class="title">Posso ${esc(lowerFirst(p.title))}?</div>
       <pre>${esc(code)}</pre>
+      ${alwaysHint(p)}
       <div class="actions">
         <button class="ghost" data-id="${p.id}" data-decision="terminal" title="Responder no terminal">Terminal</button>
         <button class="deny" data-id="${p.id}" data-decision="deny">Negar</button>
-        ${p.can_always ? `<button class="always" data-id="${p.id}" data-decision="always" title="Aprovar e não perguntar de novo">Sempre</button>` : ""}
+        ${p.can_always ? `<button class="always" data-id="${p.id}" data-decision="always" title="${esc(alwaysTip(p))}">Sempre</button>` : ""}
         <button class="approve" data-id="${p.id}" data-decision="allow">Aprovar</button>
       </div>`;
 }
 
-/** Título da nuvem: branch (com o ícone) ou pasta; a pasta completa fica na dica. */
+/** Linha que diz o que o botão "Sempre" libera. */
+function alwaysHint(p: Snapshot["pending"][number]): string {
+  if (!p.always_label) return "";
+  const where = p.always_label.endsWith("nesta sessão") ? "" : " neste projeto";
+  return `<div class="always-hint"><b>Sempre</b> libera <code>${esc(p.always_label)}</code>${where}</div>`;
+}
+
+function alwaysTip(p: Snapshot["pending"][number]): string {
+  if (!p.always_label) return "Aprovar e não perguntar de novo";
+  return p.always_label.endsWith("nesta sessão")
+    ? `Aprovar e ${p.always_label}`
+    : `Aprovar e não perguntar de novo: grava ${p.always_label} em .claude/settings.local.json do projeto`;
+}
+
 /** Título da nuvem: worktree, senão branch, senão pasta. A dica mostra o resto. */
 function title(s: Pick<Session, "worktree" | "branch" | "project" | "cwd">): string {
   const part = sessionTitleParts(s);

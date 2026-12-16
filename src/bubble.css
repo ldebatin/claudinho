@@ -93,6 +93,8 @@ button:disabled { opacity: .5; }
 button.ghost { border-color: transparent; background: transparent; color: #6b6b73; padding: 3px 6px; }
 button.deny { background: #fee2e2; }
 button.always { background: #dcfce7; }
+.always-hint { font-size: 11px; color: #6b7280; margin: 4px 0 2px; overflow-wrap: anywhere; }
+.always-hint code { font-size: 10.5px; background: #f0fdf4; color: #166534; padding: 0 3px; border-radius: 4px; }
 button.approve { background: #1d1d1f; color: #fff; }
 
 .head { display: flex; align-items: center; gap: 4px; }

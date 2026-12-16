@@ -84,4 +84,6 @@ button:hover { filter: brightness(1.2); }
 button.ghost { background: transparent; color: var(--muted); }
 button.deny { background: #3a1f1f; color: var(--danger); }
 button.always { background: #1f2b22; color: var(--ok); }
+.always-hint { font-size: 12px; opacity: .75; margin: 6px 0; overflow-wrap: anywhere; }
+.always-hint code { color: var(--ok); }
 button.approve { background: var(--text); color: var(--bg); }

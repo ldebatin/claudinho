@@ -44,6 +44,8 @@ export type Pending = {
   detail: string;
   description: string | null;
   can_always: boolean;
+  /** O que "Sempre" libera, ex.: "Bash(npm test:*)". */
+  always_label: string | null;
   created_at: number;
 };
 export type Snapshot = {

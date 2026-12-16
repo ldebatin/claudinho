@@ -99,6 +99,8 @@ pub struct Pending {
     pub detail: String,
     pub description: Option<String>,
     pub can_always: bool,
+    /// O que "Sempre" libera, ex.: "Bash(npm test:*)".
+    pub always_label: Option<String>,
     pub created_at: u64,
 }
 
@@ -135,6 +137,99 @@ pub struct Finished {
     pub title: String,
     pub duration_ms: u64,
     pub message: Option<String>,
+}
+
+/// Regra que o botão "Sempre" grava, e como mostrá-la ("Bash(npm test:*)").
+///
+/// Usa a sugestão do próprio Claude Code quando existe; senão, monta uma regra
+/// estreita: o comando Bash exato, o domínio do WebFetch ou a ferramenta MCP.
+/// Regras vão sempre para `localSettings` (`.claude/settings.local.json` do
+/// projeto, fora do git): uma sugestão "só nesta sessão" deixaria de valer ao
+/// abrir outra aba e o mesmo pedido voltaria.
+pub fn always_rule(ev: &Value) -> Option<(Value, String)> {
+    let suggested: Vec<Value> = ev
+        .get("permission_suggestions")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .cloned()
+                .map(|mut u| {
+                    // Modo (ex.: aceitar edições) continua só nesta sessão:
+                    // gravado no projeto, mudaria todas as sessões futuras.
+                    if s(&u, "type") != Some("setMode") && s(&u, "destination") == Some("session") {
+                        u["destination"] = Value::from("localSettings");
+                    }
+                    u
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let updates = if suggested.is_empty() {
+        let tool = s(ev, "tool_name")?;
+        let input = ev.get("tool_input").unwrap_or(&Value::Null);
+        let content = match tool {
+            "Bash" => {
+                let cmd = s(input, "command")?.trim();
+                if cmd.is_empty() || cmd.contains('\n') || cmd.chars().count() > 200 {
+                    return None;
+                }
+                Some(cmd.to_string())
+            }
+            "WebFetch" => {
+                let url = s(input, "url")?;
+                let host = url.split("://").nth(1)?.split(['/', '?', '#']).next()?.rsplit('@').next()?;
+                let host = host.split(':').next()?;
+                if host.is_empty() {
+                    return None;
+                }
+                Some(format!("domain:{host}"))
+            }
+            t if t.starts_with("mcp__") => None,
+            _ => return None,
+        };
+        let mut rule = serde_json::json!({ "toolName": tool });
+        if let Some(c) = content {
+            rule["ruleContent"] = Value::from(c);
+        }
+        vec![serde_json::json!({
+            "type": "addRules",
+            "rules": [rule],
+            "behavior": "allow",
+            "destination": "localSettings"
+        })]
+    } else {
+        suggested
+    };
+    let label = updates.iter().filter_map(update_label).collect::<Vec<_>>().join(", ");
+    (!label.is_empty()).then(|| (Value::Array(updates), label))
+}
+
+fn update_label(u: &Value) -> Option<String> {
+    match s(u, "type")? {
+        "addRules" | "replaceRules" => {
+            let rules = u.get("rules")?.as_array()?;
+            let parts: Vec<String> = rules
+                .iter()
+                .filter_map(|r| {
+                    let tool = s(r, "toolName")?;
+                    Some(match s(r, "ruleContent") {
+                        Some(c) => format!("{tool}({})", truncate(c, 80)),
+                        None => tool.to_string(),
+                    })
+                })
+                .collect();
+            (!parts.is_empty()).then(|| parts.join(", "))
+        }
+        "setMode" => Some(match s(u, "mode")? {
+            "acceptEdits" => "aceitar edições nesta sessão".to_string(),
+            m => format!("modo {m} nesta sessão"),
+        }),
+        "addDirectories" => {
+            let dirs: Vec<&str> = u.get("directories")?.as_array()?.iter().filter_map(Value::as_str).collect();
+            (!dirs.is_empty()).then(|| format!("acesso a {}", dirs.join(", ")))
+        }
+        _ => None,
+    }
 }
 
 fn s<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
@@ -495,8 +590,7 @@ impl Store {
         let tool = s(ev, "tool_name").unwrap_or("?").to_string();
         let cwd = s(ev, "cwd").unwrap_or("").to_string();
         let input = ev.get("tool_input").cloned().unwrap_or(Value::Null);
-        let suggestions = ev.get("permission_suggestions").cloned().unwrap_or(Value::Null);
-        let can_always = suggestions.as_array().is_some_and(|a| !a.is_empty());
+        let always_label = always_rule(ev).map(|(_, label)| label);
         let id = uuid::Uuid::new_v4().to_string();
         let project = {
             let sess = self.session(ev);
@@ -511,7 +605,8 @@ impl Store {
             detail: permission_detail(&tool, &input, &cwd),
             description: s(&input, "description").map(str::to_string),
             tool,
-            can_always,
+            can_always: always_label.is_some(),
+            always_label,
             created_at: now_ms(),
         };
         self.pending.push((pending, Some(tx)));
@@ -797,6 +892,41 @@ mod tests {
         let s = &st.snapshot().sessions[0];
         assert!(s.question.is_none());
         assert_eq!(s.status, "working");
+    }
+
+    #[test]
+    fn sempre_permitir_grava_no_projeto() {
+        // Sugestão do Claude Code "só nesta sessão" vira regra do projeto.
+        let ev = json!({"tool_name": "Bash", "tool_input": {"command": "npm test"},
+            "permission_suggestions": [{"type": "addRules", "behavior": "allow", "destination": "session",
+                "rules": [{"toolName": "Bash", "ruleContent": "npm test:*"}]}]});
+        let (u, label) = always_rule(&ev).unwrap();
+        assert_eq!(label, "Bash(npm test:*)");
+        assert_eq!(u[0]["destination"], "localSettings");
+
+        // Sem sugestão: o comando exato.
+        let ev = json!({"tool_name": "Bash", "tool_input": {"command": "cargo build --release"}});
+        let (u, label) = always_rule(&ev).unwrap();
+        assert_eq!(label, "Bash(cargo build --release)");
+        assert_eq!(u[0]["rules"][0]["ruleContent"], "cargo build --release");
+
+        // WebFetch: só o domínio.
+        let ev = json!({"tool_name": "WebFetch", "tool_input": {"url": "https://docs.rs/tauri/latest?x=1"}});
+        assert_eq!(always_rule(&ev).unwrap().1, "WebFetch(domain:docs.rs)");
+
+        // MCP: a ferramenta inteira.
+        let ev = json!({"tool_name": "mcp__github__create_issue", "tool_input": {}});
+        assert_eq!(always_rule(&ev).unwrap().1, "mcp__github__create_issue");
+
+        // Edição sem sugestão e comando de várias linhas: sem "Sempre".
+        assert!(always_rule(&json!({"tool_name": "Edit", "tool_input": {"file_path": "/x"}})).is_none());
+        assert!(always_rule(&json!({"tool_name": "Bash", "tool_input": {"command": "a\nb"}})).is_none());
+
+        // Modo de edição sugerido pelo Claude Code.
+        let ev = json!({"tool_name": "Edit", "permission_suggestions": [{"type": "setMode", "mode": "acceptEdits", "destination": "session"}]});
+        let (u, label) = always_rule(&ev).unwrap();
+        assert_eq!(label, "aceitar edições nesta sessão");
+        assert_eq!(u[0]["destination"], "session");
     }
 
     #[test]
